@@ -26,9 +26,21 @@ SECTIONS {
         PROVIDE(bss_end = .);
     }
 
-    . = ALIGN(16);
-    . += 16K;
-    PROVIDE(stack_top = .);
+    .stack (NOLOAD) : ALIGN(16) {
+        stack_bottom = .;
+        . += 16K;
+        stack_top = .;
+    }
 
     PROVIDE(global_pointer = . + 0x800);
+    
+    .page_table_pool (NOLOAD) : ALIGN(4096)
+    {
+        page_pool_start = .;
+        . += 256K;
+        page_pool_end = .;
+    }
+    
+    . = ALIGN(4096);
+    kernel_end = .;
 }
