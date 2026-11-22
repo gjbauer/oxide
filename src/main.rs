@@ -1,23 +1,18 @@
 #![no_std]
 #![no_main]
 
-#[path = "arch/rv64/sv39/sv39.rs"]
-mod sv39;
-#[path = "arch/rv64/plic/trap_handler.rs"]
-mod trap_handler;
+#[cfg(target_arch = "riscv64")]
+#[path = "arch/rv64/riscv64.rs"]
+pub mod arch;
+
 #[path = "uart/uart.rs"]
 mod uart;
 mod dtb;
 
-use crate::sv39::*;
 use crate::dtb::dtb_len;
 use crate::uart::*;
-use core::arch::global_asm;
-use core::arch::asm;
 use core::{slice, str};
 use core::ptr;
-
-global_asm!(include_str!("arch/rv64/asm/crt0.s"));
 
 use core::panic::PanicInfo;
 
@@ -26,37 +21,8 @@ fn panic(_info: &PanicInfo) -> ! {
     loop {}
 }
 
-unsafe fn copy_string(dest: *mut u8, src: &str) {
-    ptr::copy_nonoverlapping(
-        src.as_ptr(),
-        dest,
-        src.len(),
-    );
-}
-
-unsafe fn ptr_to_str<'a>(ptr: *const u8, len: usize) -> &'a str {
-    let bytes = slice::from_raw_parts(ptr, len);
-    str::from_utf8(bytes).unwrap()
-}
-
-const PLIC_PENDING: *const u32 = 0x0C00_1000 as *const u32;
-
-pub fn uart_irq_pending() -> bool {
-    let pending = unsafe {
-        core::ptr::read_volatile(PLIC_PENDING)
-    };
-
-    (pending & (1 << 10)) != 0
-}
-
 #[unsafe(no_mangle)]
 pub extern "C" fn kmain(hartid: usize, dtb_ptr: *const u8) -> ! {
-    /*unsafe {
-        core::ptr::write_volatile(
-            0x10000000 as *mut u8,
-            b'R',
-        );
-    }*/
     /*let len: usize;
     unsafe { len = dtb_len(dtb_ptr).expect("Could not determine DTB size"); }
     let dtb_bytes: &[u8] = unsafe {
@@ -116,9 +82,5 @@ pub extern "C" fn kmain(hartid: usize, dtb_ptr: *const u8) -> ! {
     
     println!("{}", string);*/
 
-    loop {
-        /*if uart_irq_pending() {
-            println!("UART IRQ pending in PLIC!");
-        }*/
-    }
+    loop {}
 }

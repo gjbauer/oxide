@@ -1,5 +1,5 @@
 use core::fmt::{self, Write};
-use crate::sv39::*;
+use crate::arch::sv39::*;
 
 const UART_BASE: *mut u8 = 0x1000_0000 as *mut u8;
 const root_table: usize = 0x8020_1000usize;
