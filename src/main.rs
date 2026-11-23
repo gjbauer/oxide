@@ -9,10 +9,12 @@ pub mod arch;
 mod uart;
 mod dtb;
 
-use crate::dtb::dtb_len;
+use crate::dtb::*;
 use crate::uart::*;
 use core::{slice, str};
 use core::ptr;
+
+use fdt::Fdt;
 
 use core::panic::PanicInfo;
 
@@ -22,7 +24,8 @@ fn panic(_info: &PanicInfo) -> ! {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn kmain(hartid: usize, dtb_ptr: *const u8) -> ! {
+pub extern "C" fn kmain() -> ! {
+    //unsafe { parse_devices(dtb_ptr); }
     /*let len: usize;
     unsafe { len = dtb_len(dtb_ptr).expect("Could not determine DTB size"); }
     let dtb_bytes: &[u8] = unsafe {

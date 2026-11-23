@@ -3,18 +3,21 @@ ENTRY(start)
 
 SECTIONS {
     . = 0x80000000;
+    kernel_start = .;
 
     .text : ALIGN(4K) {
         KEEP(*(.init))
         *(.text .text.*)
     }
+    
+    .data : ALIGN(4K) {
+        *(.data .data.*)
+    }
+    
+    kernel_rw_start = .;
 
     .rodata : ALIGN(4K) {
         *(.rodata .rodata.*)
-    }
-
-    .data : ALIGN(4K) {
-        *(.data .data.*)
     }
 
     .bss (NOLOAD) : ALIGN(4K) {

@@ -11,8 +11,12 @@ pub const PTE_G: usize = 1 << 5;
 pub const PTE_A: usize = 1 << 6;
 pub const PTE_D: usize = 1 << 7;
 
+pub const KERNEL_RW: usize = (PTE_R | PTE_W | PTE_A | PTE_D);
+
 unsafe extern "C" {
-    pub fn map_page(rpt: usize, va: usize, pa: usize, perm: usize);
+    pub fn map_page(rpt: *mut u64, va: usize, pa: usize, perm: usize);
+    pub fn map_megapage(rpt: *mut u64, va: usize, pa: usize, perm: usize);
+    pub static mut root_page_table: u64;
 }
 
 pub fn test_mapped_page(va: usize) {

@@ -1,46 +1,68 @@
 use core::fmt::{self, Write};
+use spin::Once;
 
-const UART_BASE: *mut u8 = 0x1000_0000 as *mut u8;
+pub struct Uart {
+    base: usize,
+}
+
+impl Uart {
+    pub const fn new(base: usize) -> Self {
+        Self { base }
+    }
+    
+    pub fn init(&self) {
+        unsafe {
+            // Disable all UART interrupts
+            core::ptr::write_volatile(
+                (self.base + 1) as *mut u8,
+                0,
+            );
+
+            // Enable 8-bit words, DLAB = 0
+            core::ptr::write_volatile(
+                (self.base + 3) as *mut u8,
+                0x03,
+            );
+
+            // Enable received-data interrupts
+            core::ptr::write_volatile(
+                (self.base + 1) as *mut u8,
+                0x01,
+            );
+    }
+    }
+    
+    pub fn getchar(&self) -> u8 {
+        unsafe {
+            core::ptr::read_volatile(self.base as *const u8)
+        }
+    }
+
+    pub fn putchar(&self, byte: u8) {
+        unsafe {
+            core::ptr::write_volatile(self.base as *mut u8, byte);
+        }
+    }
+}
+
+static UART: Once<Uart> = Once::new();
+
+pub fn uart_init(base: usize) {
+    UART.call_once(|| Uart::new(base));
+}
+
+pub fn get() -> &'static Uart {
+    UART.get().expect("UART not initialized")
+}
 
 #[unsafe(no_mangle)]
-pub extern "C" fn uart_init() {
-    unsafe {
-        // Disable all UART interrupts
-        core::ptr::write_volatile(
-            (UART_BASE.add(1)) as *mut u8,
-            0,
-        );
-
-        // Enable 8-bit words, DLAB = 0
-        core::ptr::write_volatile(
-            (UART_BASE.add(3)) as *mut u8,
-            0x03,
-        );
-
-        // Enable received-data interrupts
-        core::ptr::write_volatile(
-            (UART_BASE.add(1)) as *mut u8,
-            0x01,
-        );
-    }
-}
-
-pub fn getchar() -> u8
-{
-    unsafe {
-        core::ptr::read_volatile(UART_BASE)
-    }
-}
-
-pub fn putchar(c: u8) {
-    unsafe {
-        core::ptr::write_volatile(UART_BASE, c);
-    }
+pub extern "C" fn uart_hw_init() {
+    get().init();
 }
 
 pub fn print(s: &str) {
     for byte in s.bytes() {
-        putchar(byte);
+        UART.get().expect("Could not find UART").putchar(byte);
     }
 }
 

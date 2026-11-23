@@ -5,3 +5,4 @@ edition = "2024"
 
 [dependencies]
 fdt = "0.1.5"
+spin = "0.12.3"

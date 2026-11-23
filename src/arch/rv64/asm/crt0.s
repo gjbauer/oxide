@@ -44,11 +44,6 @@ bss_clear:
     addi t5, t5, 8
     bltu t5, t6, bss_clear
     
-    /* Preserve hart ID */
-    mv s3, a0
-    /* Preserve DTB pointer */
-    mv s4, a1
-    
     /* Configure PMP for initial testing */
     li t0, -1
     csrw pmpaddr0, t0
@@ -56,32 +51,12 @@ bss_clear:
     li t0, 0x1f
     csrw pmpcfg0, t0
     
-    li s1, 0x0C000000
-    li s2, 0x10000000
-
-2:
-    la a0, root_page_table
-    mv a1, s1
-    mv a2, s1
-    li a3, KERNEL_RW
-
-    call map_megapage
-
-    li t0, 4096
-    add s1, s1, t0
-    bltu s1, s2, 2b
+    /* Parse device tree and setup identity mapping for MMIO */
+    call kinit
     
-    la a0, root_page_table
-    li a1, 0x10000000
-    li a2, 0x10000000
-    li a3, KERNEL_RW
-
-    call map_page
-    
+    /* Setup identity map for kernel based upon linker symbols */
     call setup_rx_identity_mapping
     call setup_rw_identity_mapping
-    
-    call uart_init
     
     /* Disable M-mode interrupt enables during setup */
     csrw mie, zero
@@ -113,13 +88,19 @@ supervisor_entry:
     /* Keep interrupts disabled during initialization */
     csrci sstatus, 2
 
+    /* Setup trap handler */
     la t0, trap_vector
     csrw stvec, t0
 
+    /* Enabling Sv39 Paging*/
     la a0, root_page_table
     call enable_sv39
 
+    /* Setup PLIC Interrupts */
     call plic_init
+    
+    /* Initialize UART */
+    call uart_hw_init
 
     /* Enable supervisor external interrupts */
     li t0, (1 << 9)
@@ -128,9 +109,6 @@ supervisor_entry:
     /* Enable interrupts globally in S-mode */
     csrsi sstatus, 2
     
-    mv a0, s3
-    mv a1, s4
-    
     /* Jump to kernel! */
     call kmain
     
@@ -138,8 +116,8 @@ supervisor_entry:
 
 .section .text
 .balign 4
-.globl trap_vector
 
+.globl trap_vector
 trap_vector:
     /* Allocate space for 32 registers (RV64) */
     addi sp, sp, -256
@@ -233,13 +211,13 @@ map_megapage:
     mv s2, a2
     mv s3, a3
 
-    # Both VA and PA must be 2 MiB aligned
+    /* Both VA and PA must be 2 MiB aligned */
     li t0, 0x1fffff
     or t1, s1, s2
     and t1, t1, t0
     bnez t1, megapage_error
 
-    # Find Level 2 PTE
+    /* Find Level 2 PTE */
     srli t0, s1, 30
     andi t0, t0, 0x1ff
     slli t0, t0, 3
@@ -249,7 +227,7 @@ map_megapage:
     andi t3, t2, PTE_V
     bnez t3, 1f
 
-    # Allocate a Level 1 table
+    /* Allocate a Level 1 table */
     sd t1, 0(sp)
     call alloc_zeroed_page
     ld t1, 0(sp)
@@ -260,27 +238,27 @@ map_megapage:
     sd t2, 0(t1)
 
 1:
-    # A valid Level 2 entry must be non-leaf
+    /* A valid Level 2 entry must be non-leaf */
     li t0, (PTE_R | PTE_W | PTE_X)
     and t0, t2, t0
     bnez t0, megapage_error
 
-    # Extract Level 1 table address
+    /* Extract Level 1 table address */
     srli t2, t2, 10
     slli t2, t2, 12
 
-    # Find Level 1 PTE
+    /* Find Level 1 PTE */
     srli t0, s1, 21
     andi t0, t0, 0x1ff
     slli t0, t0, 3
     add t1, t2, t0
 
-    # Refuse to overwrite an existing mapping
+    /* Refuse to overwrite an existing mapping */
     ld t0, 0(t1)
     andi t0, t0, PTE_V
     bnez t0, megapage_error
 
-    # Construct the 2 MiB leaf PTE
+    /* Construct the 2 MiB leaf PTE */
     srli t0, s2, 12
     slli t0, t0, 10
     or t0, t0, s3
@@ -472,14 +450,14 @@ setup_rx_identity_mapping:
     sd s1, 8(sp)
     sd s2, 0(sp)
 
-    # Root page table
+    /* Root page table */
     la s0, root_page_table
 
-    # Beginning of kernel region
-    li s1, 0x80000000
+    /* Beginning of kernel region */
+    la s1, kernel_start
 
-    # End of kernel region (exclusive)
-    li s2, 0x80004000
+    /* End of kernel region (exclusive) */
+    la s2, kernel_rw_start
 
 1:
     mv a0, s0      # Root table physical address
@@ -508,14 +486,14 @@ setup_rw_identity_mapping:
     sd s1, 8(sp)
     sd s2, 0(sp)
 
-    # Root page table
+    /* Root page table */
     la s0, root_page_table
 
-    # Beginning of kernel region
-    li s1, 0x80004000
+    /* Beginning of kernel region */
+    la s1, kernel_rw_start
 
-    # End of kernel region (exclusive)
-    li s2, 0x80018000
+    /* End of kernel region (exclusive) */
+    la s2, kernel_end
 
 1:
     mv a0, s0      # Root table physical address
