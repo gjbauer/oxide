@@ -8,6 +8,9 @@
 .equ KERNEL_RX, (PTE_R | PTE_X | PTE_A)
 .equ KERNEL_RW, (PTE_R | PTE_W | PTE_A | PTE_D)
 
+.equ NUM_HARTS, 4
+.equ STACK_SIZE, 16384
+
 .section .init
 
 .option norvc
@@ -22,20 +25,34 @@ start:
     la gp, global_pointer
 .option pop
     
-    /* Reset satp */
+    /* Disable machine interrupts */
+    csrw mie, zero
+    csrci mstatus, 8
+
+    /* Disable paging */
     csrw satp, zero
-    
-    /* Setup stack */
-    la sp, stack_top
 
-    /* Enable machine external interrupts (MEIE, bit 11) */
-    li t0, (1 << 11)
-    csrs mie, t0
-
-    /* Enable machine interrupts globally (MIE, bit 3) */
-    li t0, (1 << 3)
-    csrs mstatus, t0
+    /* Get current hart ID */
+    csrr s0, mhartid
     
+    /* a0 = hart ID at boot */
+    mv tp, a0
+
+    /* Ignore unsupported harts */
+    li t0, NUM_HARTS
+    bgeu s0, t0, hart_park
+
+    /* Allocate one stack per hart */
+    la sp, stack_bottom
+    li t0, STACK_SIZE
+    addi t1, s0, 1
+    mul t0, t0, t1
+    add sp, sp, t0
+
+    /* Hart 0 performs global initialization */
+    bnez s0, secondary_hart
+
+primary_hart:
     /* Clear the BSS section */
     la t5, bss_start
     la t6, bss_end
@@ -43,7 +60,8 @@ bss_clear:
     sd zero, (t5)
     addi t5, t5, 8
     bltu t5, t6, bss_clear
-    
+
+bss_done:
     /* Configure PMP for initial testing */
     li t0, -1
     csrw pmpaddr0, t0
@@ -57,6 +75,12 @@ bss_clear:
     /* Setup identity map for kernel based upon linker symbols */
     call setup_rx_identity_mapping
     call setup_rw_identity_mapping
+    
+    /* Publish completed initialization */
+    fence rw, w
+    la t0, boot_ready
+    li t1, 1
+    sw t1, 0(t0)
     
     /* Disable M-mode interrupt enables during setup */
     csrw mie, zero
@@ -83,34 +107,103 @@ bss_clear:
 
     /* Enter S-mode */
     mret
+    
+secondary_hart:
+    la t0, boot_ready
+
+1:
+    lw t1, 0(t0)
+    beqz t1, 1b
+
+    /* Acquire visibility of initialized memory */
+    fence r, rw
+
+    j enter_supervisor
+
+hart_park:
+    wfi
+    j hart_park
+
+enter_supervisor:
+    /* Configure PMP */
+    li t0, -1
+    csrw pmpaddr0, t0
+
+    li t0, 0x1f
+    csrw pmpcfg0, t0
+
+    /* Disable M-mode interrupt enables */
+    csrw mie, zero
+
+    /* Delegate supervisor external interrupts */
+    li t0, (1 << 9)
+    csrs mideleg, t0
+
+    /* Delegate synchronous exceptions */
+    li t0, (1 << 2) | (1 << 8) | (1 << 12) | (1 << 13) | (1 << 15)
+    csrs medeleg, t0
+
+    /* Set MPP to Supervisor */
+    csrr t0, mstatus
+    li t1, ~(3 << 11)
+    and t0, t0, t1
+    li t1, (1 << 11)
+    or t0, t0, t1
+    csrw mstatus, t0
+
+    /* Set S-mode entry point */
+    la t0, supervisor_entry
+    csrw mepc, t0
+
+    /* Enter S-mode */
+    mret
 
 supervisor_entry:
-    /* Keep interrupts disabled during initialization */
+    /* Disable supervisor interrupts */
     csrci sstatus, 2
 
-    /* Setup trap handler */
+    /* Install trap vector */
     la t0, trap_vector
     csrw stvec, t0
 
-    /* Enabling Sv39 Paging*/
+    /* Enable Sv39 on this hart */
     la a0, root_page_table
     call enable_sv39
 
-    /* Setup PLIC Interrupts */
-    call plic_init
-    
-    /* Initialize UART */
+    /* Only hart 0 initializes shared devices */
+    bnez s0, secondary_supervisor
+
+primary_supervisor:
+    #call plic_init
     call uart_hw_init
 
-    /* Enable supervisor external interrupts */
-    li t0, (1 << 9)
-    csrs sie, t0
+    /* Publish device initialization */
+    fence rw, w
+    la t0, devices_ready
+    li t1, 1
+    sw t1, 0(t0)
 
-    /* Enable interrupts globally in S-mode */
-    csrsi sstatus, 2
-    
-    /* Jump to kernel! */
+    j enter_kernel
+
+secondary_supervisor:
+    la t0, devices_ready
+
+1:
+    lw t1, 0(t0)
+    beqz t1, 1b
+
+    fence r, rw
+
+enter_kernel:
+    /* Pass hart ID as first argument */
+    mv a0, s0
+
+    /* Enter Rust */
     call kmain
+
+2:
+    wfi
+    j 2b
     
     .cfi_endproc
 
@@ -140,9 +233,12 @@ trap_vector:
     sd a5, 104(sp)
     sd a6, 112(sp)
     sd a7, 120(sp)
+    
+    /* Pass hart ID as first Rust argument */
+    mv a0, tp
 
     /* Pass scause to Rust */
-    csrr a0, scause
+    csrr a1, scause
 
     /* Call Rust handler */
     call trap_handler
@@ -526,5 +622,19 @@ root_page_table:
 /* Starting PA of free memory pool */
 page_pool_ptr:
     .dword page_pool_start
+
+PAGE_POOL_END:
+    .dword page_pool_end
+
+LAST_ALLOC_END:
+    .dword page_pool_end
+
+.balign 4
+
+boot_ready:
+    .word 0
+
+devices_ready:
+    .word 0
 
 .end

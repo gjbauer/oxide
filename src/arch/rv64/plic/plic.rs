@@ -1,3 +1,5 @@
+use crate::lock::*;
+
 use spin::Once;
 
 pub struct Plic {
@@ -9,42 +11,71 @@ impl Plic {
         Self { base }
     }
 
-    pub fn init(&self) {
-        // Initialize PLIC using self.base.
+    const fn context(hart_id: usize) -> usize {
+        2 * hart_id + 1
+    }
+
+    fn enable_addr(&self, hart_id: usize, irq: u32) -> usize {
+        let context = Self::context(hart_id);
+        self.base + 0x2000
+            + 0x80 * context
+            + 4 * (irq as usize / 32)
+    }
+
+    fn threshold_addr(&self, hart_id: usize) -> usize {
+        let context = Self::context(hart_id);
+        self.base + 0x200000 + 0x1000 * context
+    }
+
+    fn claim_addr(&self, hart_id: usize) -> usize {
+        self.threshold_addr(hart_id) + 4
+    }
+
+    pub fn init(&self, hart_id: usize) {
         unsafe {
             // UART IRQ 10 priority = 5
             core::ptr::write_volatile(
-                (self.base + (4 * 10)) as *mut u32,
+                (self.base + 4 * 10) as *mut u32,
                 5,
             );
 
-            // Enable UART IRQ 10 for hart 0 S-mode
+            // Enable UART IRQ 10 for this hart
+            let enable = self.enable_addr(hart_id, 10);
+            let current =
+                core::ptr::read_volatile(enable as *const u32);
+
             core::ptr::write_volatile(
-                (self.base + 0x2080) as *mut u32,
-                1 << 10,
+                enable as *mut u32,
+                current | (1 << 10),
             );
 
-            // Set S-mode priority threshold to 0
+            // Allow interrupts with priority > 0
             core::ptr::write_volatile(
-                (self.base + 0x201000) as *mut u32,
+                self.threshold_addr(hart_id) as *mut u32,
                 0,
+            );
+            
+            core::arch::asm!(
+            "li t0, 0x200",
+            "csrs sie, t0",
+            "csrsi sstatus, 2",
+            out("t0") _,
             );
         }
     }
 
-    pub fn claim(&self) -> u32 {
-        // Example: S-mode context for hart 0 on QEMU virt.
+    pub fn claim(&self, hart_id: usize) -> u32 {
         unsafe {
             core::ptr::read_volatile(
-                (self.base + 0x201004) as *const u32
+                self.claim_addr(hart_id) as *const u32,
             )
         }
     }
 
-    pub fn complete(&self, irq: u32) {
+    pub fn complete(&self, hart_id: usize, irq: u32) {
         unsafe {
             core::ptr::write_volatile(
-                (self.base + 0x201004) as *mut u32,
+                self.claim_addr(hart_id) as *mut u32,
                 irq,
             );
         }
@@ -58,8 +89,8 @@ pub fn set_base(base: usize) {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn plic_init(base: usize) {
-    get().init();
+pub extern "C" fn plic_init(hart_id: usize) {
+    get().init(hart_id);
 }
 
 pub fn get() -> &'static Plic {

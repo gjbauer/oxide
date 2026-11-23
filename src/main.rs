@@ -8,9 +8,13 @@ pub mod arch;
 #[path = "uart/uart.rs"]
 mod uart;
 mod dtb;
+mod lock;
 
 use crate::dtb::*;
 use crate::uart::*;
+use crate::lock::*;
+use crate::arch::plic::plic_init;
+
 use core::{slice, str};
 use core::ptr;
 
@@ -24,15 +28,17 @@ fn panic(_info: &PanicInfo) -> ! {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn kmain() -> ! {
-    //unsafe { parse_devices(dtb_ptr); }
+pub extern "C" fn kmain(hart_id: usize) -> ! {
+    println!("Hart ID = {}", hart_id);
+    plic_init(hart_id);
+    
     /*let len: usize;
     unsafe { len = dtb_len(dtb_ptr).expect("Could not determine DTB size"); }
     let dtb_bytes: &[u8] = unsafe {
         slice::from_raw_parts(dtb_ptr, len)
     };
     let fdt = fdt::Fdt::new(dtb_bytes).unwrap();
-    //uart_init();
+    plic_init(hart_id);
     
     println!("This is a devicetree representation of a {}", fdt.root().model());
     println!("...which is compatible with at least: {}", fdt.root().compatible().first());
@@ -56,7 +62,7 @@ pub extern "C" fn kmain() -> ! {
         }
     }*/
     
-    print("Hello, world!\n");
+    println!("Hello, world!");
     
     /*let flags = PTE_V | PTE_R | PTE_W | PTE_A | PTE_D;
     
@@ -85,5 +91,9 @@ pub extern "C" fn kmain() -> ! {
     
     println!("{}", string);*/
 
-    loop {}
+    loop {
+        unsafe {
+            core::arch::asm!("wfi");
+        }
+    }
 }

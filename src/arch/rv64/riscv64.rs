@@ -28,11 +28,11 @@ pub fn map_mmio(mmio: &MmioRegion) {
     if start % MEGAPAGE_SIZE == 0 && mmio.size % MEGAPAGE_SIZE == 0 {
         for addr in (start..end).step_by(MEGAPAGE_SIZE) {
             let result = unsafe {
-                map_megapage(
-                    core::ptr::addr_of_mut!(root_page_table),
+                sv39::map_megapage(
+                    core::ptr::addr_of_mut!(sv39::root_page_table),
                     addr,
                     addr,
-                    KERNEL_RW,
+                    sv39::KERNEL_RW,
                 )
             };
         }
@@ -45,11 +45,11 @@ pub fn map_mmio(mmio: &MmioRegion) {
 
         for addr in (page_start..page_end).step_by(PAGE_SIZE) {
             unsafe {
-                map_page(
-                    core::ptr::addr_of_mut!(root_page_table),
+                sv39::map_page(
+                    core::ptr::addr_of_mut!(sv39::root_page_table),
                     addr,
                     addr,
-                    KERNEL_RW,
+                    sv39::KERNEL_RW,
                 );
             }
         }

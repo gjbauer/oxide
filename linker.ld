@@ -31,7 +31,7 @@ SECTIONS {
 
     .stack (NOLOAD) : ALIGN(16) {
         stack_bottom = .;
-        . += 16K;
+        . += 64K;
         stack_top = .;
     }
 

@@ -7,15 +7,16 @@ fn is_interrupt(signal: usize) -> bool {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn trap_handler(mcause: usize)
+pub extern "C" fn trap_handler(hart_id: usize, scause: usize)
 {
-    let cause = mcause & 0x7FFF_FFFF_FFFF_FFFF;
-    if is_interrupt(mcause) && cause == 9 {
+    let cause = scause & 0x7FFF_FFFF_FFFF_FFFF;
+    if is_interrupt(scause) && cause == 9 {
         let plic = plic::get();
-        let irq = plic.claim();
+        let irq = plic.claim(hart_id);
         
         match irq {
             10 => {
+                // Handle UART interrupt
                 uart::get().putchar(uart::get().getchar());
             }
             _ => {
@@ -24,7 +25,13 @@ pub extern "C" fn trap_handler(mcause: usize)
         }
         
         if irq != 0 {
-            plic.complete(irq);
+            plic.complete(hart_id, irq);
+        }
+    } else {
+        // Unexpected trap.
+        // Do not return to the faulting instruction.
+        loop {
+            core::hint::spin_loop();
         }
     }
 }
