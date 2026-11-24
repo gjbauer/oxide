@@ -57,7 +57,7 @@ pub fn map_mmio(mmio: &MmioRegion) {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn kinit(hart_id: usize, dtb_ptr: *const u8) {
+pub extern "C" fn setup_mmio(hart_id: usize, dtb_ptr: *const u8) {
     let dtb = unsafe {
         Fdt::from_ptr(dtb_ptr as *const u8)
             .expect("Invalid DTB")
@@ -82,6 +82,19 @@ pub extern "C" fn kinit(hart_id: usize, dtb_ptr: *const u8) {
     } else {
         println!("UART not found in DTB");
     }
+
+    // Store discovered information for later initialization.
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn get_cpu_cores(hart_id: usize, dtb_ptr: *const u8) -> usize
+{
+    let dtb = unsafe {
+        Fdt::from_ptr(dtb_ptr as *const u8)
+            .expect("Invalid DTB")
+    };
+    
+    dtb.cpus().count()
 
     // Store discovered information for later initialization.
 }

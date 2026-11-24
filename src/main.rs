@@ -30,7 +30,6 @@ fn panic(_info: &PanicInfo) -> ! {
 #[unsafe(no_mangle)]
 pub extern "C" fn kmain(hart_id: usize) -> ! {
     println!("Hart ID = {}", hart_id);
-    plic_init(hart_id);
     
     /*let len: usize;
     unsafe { len = dtb_len(dtb_ptr).expect("Could not determine DTB size"); }

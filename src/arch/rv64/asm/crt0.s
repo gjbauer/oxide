@@ -8,8 +8,7 @@
 .equ KERNEL_RX, (PTE_R | PTE_X | PTE_A)
 .equ KERNEL_RW, (PTE_R | PTE_W | PTE_A | PTE_D)
 
-.equ NUM_HARTS, 4
-.equ STACK_SIZE, 16384
+.equ STACK_SIZE, 0x200000
 
 .section .init
 
@@ -35,33 +34,48 @@ start:
     /* Get current hart ID */
     csrr s0, mhartid
     
-    /* a0 = hart ID at boot */
-    mv tp, a0
+    /* Preserve DTB pointer */
+    mv s1, a1
 
-    /* Ignore unsupported harts */
-    li t0, NUM_HARTS
-    bgeu s0, t0, hart_park
+    /* Preserve hart ID for trap handling */
+    mv tp, s0
 
-    /* Allocate one stack per hart */
-    la sp, stack_bottom
-    li t0, STACK_SIZE
-    addi t1, s0, 1
-    mul t0, t0, t1
-    add sp, sp, t0
-
-    /* Hart 0 performs global initialization */
+    /*
+     * Only hart 0 continues initialization.
+     * All other harts wait without using a stack.
+     */
     bnez s0, secondary_hart
 
 primary_hart:
-    /* Clear the BSS section */
+    /* Hart 0 uses the first statically linked stack */
+    la sp, stack_bottom
+    li t0, 0x200000
+    add sp, sp, t0
+
+    /* Clear BSS */
     la t5, bss_start
     la t6, bss_end
-bss_clear:
-    sd zero, (t5)
-    addi t5, t5, 8
-    bltu t5, t6, bss_clear
 
-bss_done:
+1:
+    bgeu t5, t6, 2f
+    sd zero, 0(t5)
+    addi t5, t5, 8
+    j 1b
+
+2:
+    /* Parse DTB */
+    mv a0, s0
+    mv a1, s1
+    call get_cpu_cores
+
+    /* Store discovered CPU count */
+    la t0, cpu_count
+    sd a0, 0(t0)
+    
+    call map_hart_stack
+    
+    bnez a0, hart_park
+    
     /* Configure PMP for initial testing */
     li t0, -1
     csrw pmpaddr0, t0
@@ -70,7 +84,9 @@ bss_done:
     csrw pmpcfg0, t0
     
     /* Parse device tree and setup identity mapping for MMIO */
-    call kinit
+    mv a0, s0
+    mv a1, s1
+    call setup_mmio
     
     /* Setup identity map for kernel based upon linker symbols */
     call setup_rx_identity_mapping
@@ -109,14 +125,33 @@ bss_done:
     mret
     
 secondary_hart:
+    /*
+     * No stack is needed here.
+     * Wait until hart 0 finishes initialization.
+     */
     la t0, boot_ready
 
 1:
     lw t1, 0(t0)
     beqz t1, 1b
 
-    /* Acquire visibility of initialized memory */
     fence r, rw
+
+    /* Read discovered CPU count */
+    la t0, cpu_count
+    ld t1, 0(t0)
+
+    /* Ignore unsupported harts */
+    bgeu s0, t1, hart_park
+
+    /* Load this hart's stack top */
+    la t0, stack_locations
+    slli t1, s0, 3
+    add t0, t0, t1
+    ld sp, 0(t0)
+
+    /* Reject missing stack */
+    beqz sp, hart_park
 
     j enter_supervisor
 
@@ -174,7 +209,6 @@ supervisor_entry:
     bnez s0, secondary_supervisor
 
 primary_supervisor:
-    #call plic_init
     call uart_hw_init
 
     /* Publish device initialization */
@@ -197,6 +231,8 @@ secondary_supervisor:
 enter_kernel:
     /* Pass hart ID as first argument */
     mv a0, s0
+    call plic_init
+    mv a0, s0
 
     /* Enter Rust */
     call kmain
@@ -209,6 +245,111 @@ enter_kernel:
 
 .section .text
 .balign 4
+
+/* map_hart_stack: Allocates a 2MB stack page for each hart
+ *
+ * Registers:
+ *   t0 = i (loop counter)
+ *   t1 = n (upper bound)
+ *   t2 = Hart ID stack pointer table
+ *   t3 = Last Alloc End Value
+ *   t4 = Page size
+ *   a0 = Root Page Table
+ *   a1 = Alloc pointer
+ *   a2 = Alloc pointer again (identity mapping)
+ *   a3 = Page permissions (KERNEL RW)
+ */
+.globl
+map_hart_stack:
+    /* Preserve return address and callee-saved registers */
+    addi sp, sp, -64
+    sd ra, 56(sp)
+    sd s0, 48(sp)
+    sd s1, 40(sp)
+    sd s2, 32(sp)
+    sd s3, 24(sp)
+    sd s4, 16(sp)
+    sd s5, 8(sp)
+
+    /* CPU count */
+    mv s0, a0
+
+    /* Start with hart 1; hart 0 already has a stack */
+    li s1, 1
+
+    /* Stack pointer table */
+    la s2, stack_locations
+
+    /* Next available physical address */
+    la t0, LAST_ALLOC_END
+    ld s3, 0(t0)
+
+    /* Align allocation to 2 MiB */
+    li t0, 0x1fffff
+    add s3, s3, t0
+    not t0, t0
+    and s3, s3, t0
+
+    /* Stack size */
+    li s4, STACK_SIZE
+
+1:
+    bgeu s1, s0, 2f
+
+    /*
+     * Identity-map one 2 MiB stack region.
+     *
+     * a0 = root page table
+     * a1 = virtual address
+     * a2 = physical address
+     * a3 = permissions
+     */
+    la a0, root_page_table
+    mv a1, s3
+    mv a2, s3
+    li a3, KERNEL_RW
+
+    call map_megapage
+
+    /* Check mapping result */
+    bnez a0, 3f
+
+    /* Stack grows downward from region end */
+    add s5, s3, s4
+
+    /* Store stack top for this hart */
+    slli t0, s1, 3
+    add t0, s2, t0
+    sd s5, 0(t0)
+
+    /* Advance to next stack region */
+    mv s3, s5
+
+    addi s1, s1, 1
+    j 1b
+
+2:
+    /* Publish next unused address */
+    la t0, LAST_ALLOC_END
+    sd s3, 0(t0)
+
+    li a0, 0
+    j 4f
+
+3:
+    /* Mapping failed */
+    li a0, -1
+
+4:
+    ld s5, 8(sp)
+    ld s4, 16(sp)
+    ld s3, 24(sp)
+    ld s2, 32(sp)
+    ld s1, 40(sp)
+    ld s0, 48(sp)
+    ld ra, 56(sp)
+    addi sp, sp, 64
+    ret
 
 .globl trap_vector
 trap_vector:
@@ -612,10 +753,19 @@ setup_rw_identity_mapping:
 
 .section .bss
 .balign 4096
-
 .global root_page_table
 root_page_table:
     .zero 4096
+
+.balign 4096
+.global stack_locations
+stack_locations:
+    .zero 4096
+
+.balign 8
+.global cpu_count
+cpu_count:
+    .dword 0
 
 .section .data
 .align 3
