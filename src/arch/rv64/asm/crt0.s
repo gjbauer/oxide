@@ -48,9 +48,7 @@ start:
 
 primary_hart:
     /* Hart 0 uses the first statically linked stack */
-    la sp, stack_bottom
-    li t0, 0x200000
-    add sp, sp, t0
+    la sp, stack_top
 
     /* Clear BSS */
     la t5, bss_start
@@ -776,6 +774,7 @@ page_pool_ptr:
 PAGE_POOL_END:
     .dword page_pool_end
 
+.globl LAST_ALLOC_END
 LAST_ALLOC_END:
     .dword page_pool_end
 

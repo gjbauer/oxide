@@ -9,12 +9,18 @@ pub mod arch;
 mod uart;
 mod dtb;
 mod lock;
+mod kmem;
 
+use crate::kmem::*;
 use crate::dtb::*;
 use crate::uart::*;
 use crate::lock::*;
 use crate::arch::plic::plic_init;
 
+extern crate alloc;
+
+use alloc::vec::Vec;
+use alloc::vec;
 use core::{slice, str};
 use core::ptr;
 
@@ -23,8 +29,14 @@ use fdt::Fdt;
 use core::panic::PanicInfo;
 
 #[panic_handler]
-fn panic(_info: &PanicInfo) -> ! {
-    loop {}
+fn panic(info: &PanicInfo) -> ! {
+    println!("KERNEL PANIC: {}", info);
+
+    loop {
+        unsafe {
+            core::arch::asm!("wfi");
+        }
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -63,32 +75,45 @@ pub extern "C" fn kmain(hart_id: usize) -> ! {
     
     println!("Hello, world!");
     
-    /*let flags = PTE_V | PTE_R | PTE_W | PTE_A | PTE_D;
-    
-    let root_table = 0x8020_1000usize;
-    let virtual_addr = 0x4000_0000usize;
-    let physical_addr = 0x8040_0000usize;
-    
-    let string;
+    // 1. Create a vector using the vec! macro (type Vec<i32> is inferred)
+    let mut numbers = vec![10, 20, 30];
 
-    unsafe {
-        map_page(
-            root_table,
-            virtual_addr,
-            physical_addr,
-            flags,
-            );
+    // Or create an empty vector with an explicit type
+    let mut names: Vec<&str> = Vec::new();
 
-        asm!("sfence.vma zero, zero");
-        
-        let ptr: *mut u8 = 0x4000_0000 as *mut u8;
-        
-        copy_string(ptr, "Hello from page!");
-        
-        string = ptr_to_str(ptr, 17);
+    // 2. Add elements to the end
+    numbers.push(40);
+    names.push("Alice");
+    names.push("Bob");
+
+    // 3. Access elements
+    // Using indexing (panics if out of bounds)
+    let first = numbers[0];
+    
+    // Using .get() (returns an Option<&T>, safe against out-of-bounds)
+    if let Some(third) = numbers.get(2) {
+        println!("Third number: {third}");
     }
-    
-    println!("{}", string);*/
+
+    // 4. Modify elements in place
+    numbers[1] = 25;
+
+    // 5. Remove the last element (returns Option<T>)
+    let popped = numbers.pop(); // Some(40)
+    println!("Popped: {popped:?}");
+
+    // 6. Iterate over elements
+    // Read-only iteration
+    for n in &numbers {
+        println!("Number: {n}");
+    }
+
+    // Mutable iteration
+    for n in &mut numbers {
+        *n *= 2; // Dereference to modify the value
+    }
+
+    println!("Final vector: {numbers:?}"); // [20, 50, 60]
 
     loop {
         unsafe {
