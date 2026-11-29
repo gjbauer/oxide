@@ -5,8 +5,13 @@
 #[path = "arch/rv64/riscv64.rs"]
 pub mod arch;
 
-#[path = "uart/uart.rs"]
+#[path = "dev/uart/uart.rs"]
 mod uart;
+#[path = "dev/virtio/virtio.rs"]
+mod virtio;
+#[path = "sys/errno.rs"]
+mod errno;
+
 mod dtb;
 mod lock;
 mod kmem;
@@ -14,8 +19,9 @@ mod kmem;
 use crate::kmem::*;
 use crate::dtb::*;
 use crate::uart::*;
+use crate::virtio::*;
 use crate::lock::*;
-use crate::arch::plic::plic_init;
+use crate::errno::*;
 
 extern crate alloc;
 

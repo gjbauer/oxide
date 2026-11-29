@@ -28,7 +28,7 @@ SECTIONS {
         . = ALIGN(8);
         PROVIDE(bss_end = .);
     }
-
+    
     .stack (NOLOAD) : ALIGN(16) {
         stack_bottom = .;
         . += 2M;
@@ -42,6 +42,12 @@ SECTIONS {
         page_pool_start = .;
         . += 256K;
         page_pool_end = .;
+    }
+    
+    .rodata (NOLOAD) : ALIGN(4K) {
+        PROVIDE(ro_start = .);
+        *(.rodata .rodata.*)
+        PROVIDE(ro_end = .);
     }
     
     . = ALIGN(4096);

@@ -14,6 +14,18 @@ use crate::println;
 use crate::find_mmio;
 use crate::MmioRegion;
 use fdt::Fdt;
+use crate::virtio_init;
+
+pub use sv39::{
+    KERNEL_RW,
+    KERNEL_RX,
+    KERNEL_RO,
+    stats,
+    big_free,
+    big_malloc,
+    map,
+    pgetstats
+};
 
 global_asm!(include_str!("asm/crt0.s"));
 
@@ -63,6 +75,18 @@ pub extern "C" fn setup_mmio(hart_id: usize, dtb_ptr: *const u8) {
             .expect("Invalid DTB")
     };
     
+    /* Initialize UART first so we can communicate state for
+     * the future.
+     */
+    let uart_opt = find_mmio(&dtb, &["ns16550a", "ns16550"]);
+    
+    if let Some(uart) = uart_opt {
+        map_mmio(&uart);
+        uart_init(uart.base);
+    } else {
+        panic!("UART not found in DTB");
+    }
+    
     let plic_opt = find_mmio(&dtb, &["sifive,plic-1.0.0", "riscv,plic0"]);
     
     if let Some(plic) = plic_opt {
@@ -70,17 +94,16 @@ pub extern "C" fn setup_mmio(hart_id: usize, dtb_ptr: *const u8) {
         map_mmio(&plic);
         plic::set_base(plic.base);
     } else {
-        println!("PLIC not found in DTB");
+        panic!("PLIC not found in DTB");
     }
     
-    let uart_opt = find_mmio(&dtb, &["ns16550a", "ns16550"]);
+    let virt_opt = find_mmio(&dtb, &["virtio,mmio"]);
     
-    if let Some(uart) = uart_opt {
-        //println!("UART Base = {}", uart.base);
-        map_mmio(&uart);
-        uart_init(uart.base);
+    if let Some(virtio) = virt_opt {
+        map_mmio(&virtio);
+        virtio_init(virtio.base);
     } else {
-        println!("UART not found in DTB");
+        panic!("VirtIO not found in DTB");
     }
 
     // Store discovered information for later initialization.

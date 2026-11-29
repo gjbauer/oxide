@@ -15,7 +15,9 @@ pub const PTE_G: usize = 1 << 5;
 pub const PTE_A: usize = 1 << 6;
 pub const PTE_D: usize = 1 << 7;
 
-pub const KERNEL_RW: usize = (PTE_R | PTE_W | PTE_A | PTE_D);
+pub const KERNEL_RW: usize = PTE_R | PTE_W | PTE_A | PTE_D;
+pub const KERNEL_RX: usize = PTE_R | PTE_X | PTE_A;
+pub const KERNEL_RO: usize = PTE_R | PTE_A;
 
 const HIGHER_HALF_MASK: u64 = 0xFFFF800000000000;
 
@@ -270,7 +272,8 @@ pub fn big_free(ptr: *mut u8)
     }
 }
 
-pub fn mem_init() {
+#[unsafe(no_mangle)]
+pub extern "C" fn mem_init() {
     unsafe {
         let mut ptr = LAST_ALLOC_END as *mut u8;
         unsafe {

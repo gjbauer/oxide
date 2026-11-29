@@ -7,6 +7,7 @@
 
 .equ KERNEL_RX, (PTE_R | PTE_X | PTE_A)
 .equ KERNEL_RW, (PTE_R | PTE_W | PTE_A | PTE_D)
+.equ KERNEL_RO, (PTE_R | PTE_A | PTE_D)
 
 .equ STACK_SIZE, 0x200000
 
@@ -89,6 +90,9 @@ primary_hart:
     /* Setup identity map for kernel based upon linker symbols */
     call setup_rx_identity_mapping
     call setup_rw_identity_mapping
+    call setup_ro_identity_mapping
+    
+    call mem_init
     
     /* Publish completed initialization */
     fence rw, w
@@ -378,6 +382,8 @@ trap_vector:
 
     /* Pass scause to Rust */
     csrr a1, scause
+    
+    mv a2, sp
 
     /* Call Rust handler */
     call trap_handler
@@ -675,6 +681,42 @@ alloc_zeroed_page:
     addi    t3, t3, 8
     bltu    t3, t2, 3b
 
+    ret
+    
+.global setup_ro_identity_mapping
+setup_ro_identity_mapping:
+    addi sp, sp, -32
+    sd ra, 24(sp)
+    sd s0, 16(sp)
+    sd s1, 8(sp)
+    sd s2, 0(sp)
+
+    /* Root page table */
+    la s0, root_page_table
+
+    /* Beginning of kernel region */
+    la s1, ro_start
+
+    /* End of kernel region (exclusive) */
+    la s2, ro_end
+
+1:
+    mv a0, s0      # Root table physical address
+    mv a1, s1      # Virtual address
+    mv a2, s1      # Physical address (identity mapping)
+    li a3, KERNEL_RO
+
+    call map_page
+
+    li t0, 4096
+    add s1, s1, t0
+    bltu s1, s2, 1b
+
+    ld s2, 0(sp)
+    ld s1, 8(sp)
+    ld s0, 16(sp)
+    ld ra, 24(sp)
+    addi sp, sp, 32
     ret
 
 .global setup_rx_identity_mapping

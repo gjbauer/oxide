@@ -5,11 +5,9 @@ extern crate alloc;
 use core::alloc::{GlobalAlloc, Layout};
 use crate::arch::*;
 
-use crate::kmem::sv39::*;
+pub use crate::arch::*;
 
 pub struct PantherAllocator;
-
-static mut first_run: bool = true;
 
 static mut size24s: *mut u8 = 0x0 as *mut u8;
 static mut size32s: *mut u8 = 0x0 as *mut u8;
@@ -467,11 +465,6 @@ pub unsafe extern "C" fn pfree(ptr: *mut u8)
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pmalloc(mut size: usize) -> *mut u8
 {
-    if first_run {
-        mem_init();
-        first_run = false;
-    }
-    
     size += core::mem::size_of::<usize>();
     
     if size < 24 { size = 24 }
@@ -524,6 +517,18 @@ pub extern "C" fn prealloc(ptr: *mut u8, mut nn: usize) -> *mut u8
     }
     
     new
+}
+
+#[macro_export]
+macro_rules! map_page {
+    ($va:expr, $pa:expr, $perm:expr) => {
+        sv39::map_page(
+            core::ptr::addr_of_mut!(sv39::root_page_table),
+            $va as usize,
+            $pa as usize,
+            $perm as usize,
+        )
+    };
 }
 
 /* Structs */

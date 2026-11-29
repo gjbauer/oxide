@@ -1,41 +1,90 @@
 use crate::arch::plic;
 use crate::uart;
 use crate::println;
+use core::arch::asm;
+use crate::errno::*;
+
+#[repr(C)]
+pub struct TrapFrame {
+    pub ra: usize,
+
+    pub t0: usize,
+    pub t1: usize,
+    pub t2: usize,
+    pub t3: usize,
+    pub t4: usize,
+    pub t5: usize,
+    pub t6: usize,
+
+    pub a0: usize,
+    pub a1: usize,
+    pub a2: usize,
+    pub a3: usize,
+    pub a4: usize,
+    pub a5: usize,
+    pub a6: usize,
+    pub a7: usize,
+}
 
 fn is_interrupt(signal: usize) -> bool {
     ((signal) >> 63) != 0
 }
 
+fn advance_sepc() {
+    unsafe {
+        asm!(
+            "csrr t0, sepc",
+            "addi t0, t0, 4",
+            "csrw sepc, t0",
+            out("t0") _,
+            options(nostack)
+        );
+    }
+}
+
 #[unsafe(no_mangle)]
-pub extern "C" fn trap_handler(hart_id: usize, scause: usize)
+pub extern "C" fn trap_handler(hart_id: usize, scause: usize, frame: &mut TrapFrame)
 {
     let cause = scause & 0x7FFF_FFFF_FFFF_FFFF;
-    if is_interrupt(scause) && cause == 9 {
-        let plic = plic::get();
-        let irq = plic.claim(hart_id);
-        
-        match irq {
-            10 => {
-                // Handle UART interrupt
-                uart::get().putchar(uart::get().getchar());
+
+    match (is_interrupt(scause), cause) {
+        // Supervisor external interrupt
+        (true, 9) => {
+            let plic = plic::get();
+            let irq = plic.claim(hart_id);
+
+            match irq {
+                10 => {
+                    uart::get().putchar(
+                        uart::get().getchar()
+                    );
+                }
+                _ => {}
             }
-            _ => {
-                ()
+
+            if irq != 0 {
+                plic.complete(hart_id, irq);
             }
         }
-        
-        if irq != 0 {
-            plic.complete(hart_id, irq);
+
+        // Environment call from U-mode
+        (false, 8) => {
+            //handle_syscall(frame);
+            advance_sepc();
         }
-    } else {
-        // Unexpected trap.
-        // Do not return to the faulting instruction.
-        loop {
-            core::hint::spin_loop();
+
+        // Unexpected trap
+        _ => {
+            println!("Unexpected trap: {:#x}", scause);
+
+            loop {
+                core::hint::spin_loop();
+            }
         }
     }
 }
 
+/*
 #[unsafe(no_mangle)]
 pub extern "C" fn supervisor_trap_handler(
     scause: usize,
@@ -49,4 +98,19 @@ pub extern "C" fn supervisor_trap_handler(
     loop {
         core::hint::spin_loop();
     }
+}
+*/
+
+fn handle_syscall(frame: &mut TrapFrame) {
+    let syscall_number = frame.a7;
+
+    frame.a0 = match syscall_number {
+        // Test system call
+        0 => {
+            0
+        }
+
+        // Unimplemented system call (-ENOSYS)
+        _ => ENOSYS,
+    };
 }
