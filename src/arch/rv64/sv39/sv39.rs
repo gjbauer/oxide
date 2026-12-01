@@ -28,6 +28,16 @@ static mut pages2m: *mut u8 = 0x0 as *mut u8;
 
 const MEGAPAGE_SIZE: u64 = 0x200000;
 
+#[inline]
+pub fn memory_barrier() {
+    unsafe {
+        core::arch::asm!(
+            "fence iorw, iorw",
+            options(nostack)
+        );
+    }
+}
+
 unsafe extern "C" {
     pub fn map_page(rpt: *mut u64, va: usize, pa: usize, perm: usize) -> isize;
     pub fn map_megapage(rpt: *mut u64, va: usize, pa: usize, perm: usize) -> isize;
@@ -35,6 +45,51 @@ unsafe extern "C" {
     static mut page_pool_ptr: u64;
     static mut PAGE_POOL_END: u64;
     static mut LAST_ALLOC_END: u64;
+}
+
+pub struct DmaBuffer {
+    pub virt_addr: *mut u8,
+    pub phys_addr: usize,
+    pub size: usize,
+}
+
+impl DmaBuffer {
+    pub fn new(va: *mut u8, pa: usize, size: usize) -> Self {
+        Self { virt_addr: va, phys_addr: pa, size }
+    }
+}
+
+pub fn dma_alloc(size: usize, align: u64) -> DmaBuffer {
+    let mut dmb_size = size / 0x100000;
+    let mut vaddr = 0;
+    if dmb_size >= 1 {
+        unsafe {
+            LAST_ALLOC_END = (LAST_ALLOC_END + align - 1) & !(align - 1);
+            vaddr = LAST_ALLOC_END;
+        };
+        dmb_size = div_up(size, 0x200000);
+        for i in 0..dmb_size {
+            unsafe {
+                    map_megapage(core::ptr::addr_of_mut!(root_page_table), LAST_ALLOC_END as usize, LAST_ALLOC_END as usize, KERNEL_RW);
+                    LAST_ALLOC_END += 0x200000;
+            }
+        }
+    } else {
+        unsafe {
+            LAST_ALLOC_END = (LAST_ALLOC_END + align - 1) & !(align - 1);
+            vaddr = LAST_ALLOC_END;
+        };
+        let mut fkb_size = size / 4096;
+        fkb_size = div_up(size, 4096);
+        for i in 0..fkb_size {
+            unsafe {
+                    map_page(core::ptr::addr_of_mut!(root_page_table), LAST_ALLOC_END as usize, LAST_ALLOC_END as usize, KERNEL_RW);
+                    LAST_ALLOC_END += 4096;
+            }
+        }
+    }
+    
+    DmaBuffer::new(vaddr as *mut u8, vaddr as usize, size)
 }
 
 pub fn map(size: usize) -> *mut u8
@@ -48,7 +103,7 @@ pub fn map(size: usize) -> *mut u8
         for i in 0..j {
             if (i == dmb_size) { return vaddr as *mut u8 }
             unsafe {
-                map_megapage(core::ptr::addr_of_mut!(root_page_table), pages2m.add(i * core::mem::size_of::<u64>()).cast::<u64>().read_volatile() as usize, LAST_ALLOC_END as usize, KERNEL_RW);
+                map_megapage(core::ptr::addr_of_mut!(root_page_table),  LAST_ALLOC_END as usize, pages2m.add(i * core::mem::size_of::<u64>()).cast::<u64>().read_volatile() as usize, KERNEL_RW);
                     LAST_ALLOC_END += 0x200000;
             }
         }
@@ -65,7 +120,7 @@ pub fn map(size: usize) -> *mut u8
         for i in 0..j {
             if (i == fkb_size) { return vaddr as *mut u8 }
             unsafe {
-                map_page(core::ptr::addr_of_mut!(root_page_table), pages4k.add(i * core::mem::size_of::<u64>()).cast::<u64>().read_volatile() as usize, LAST_ALLOC_END as usize, KERNEL_RW);
+                map_page(core::ptr::addr_of_mut!(root_page_table),  LAST_ALLOC_END as usize, pages4k.add(i * core::mem::size_of::<u64>()).cast::<u64>().read_volatile() as usize, KERNEL_RW);
                     LAST_ALLOC_END += 4096;
             }
         }
@@ -242,7 +297,7 @@ pub fn big_free(ptr: *mut u8)
         let size = ptr.cast::<u64>().read_volatile();
         let mut offset = 0;
         if size >= 0x100000 {
-            zz = div_up(size as usize, 0x100000);
+            zz = div_up(size as usize, 0x200000);
             page_size = 0x200000;
         } else {
             zz = div_up(size as usize, 4096);
@@ -275,6 +330,9 @@ pub fn big_free(ptr: *mut u8)
 #[unsafe(no_mangle)]
 pub extern "C" fn mem_init() {
     unsafe {
+        LAST_ALLOC_END =
+            (LAST_ALLOC_END + MEGAPAGE_SIZE - 1)
+            & !(MEGAPAGE_SIZE - 1);
         let mut ptr = LAST_ALLOC_END as *mut u8;
         unsafe {
             map_megapage(core::ptr::addr_of_mut!(root_page_table), LAST_ALLOC_END as usize, LAST_ALLOC_END as usize, KERNEL_RW);

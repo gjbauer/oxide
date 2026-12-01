@@ -11,10 +11,12 @@ pub mod plic;
 use crate::arch::sv39::*;
 use crate::uart_init;
 use crate::println;
-use crate::find_mmio;
+use crate::{find_mmio, find_lowest_mmio};
 use crate::MmioRegion;
 use fdt::Fdt;
 use crate::virtio_init;
+
+pub const VIRTIO_STRIDE: usize = 0x1000;
 
 pub use sv39::{
     KERNEL_RW,
@@ -24,7 +26,10 @@ pub use sv39::{
     big_free,
     big_malloc,
     map,
-    pgetstats
+    pgetstats,
+    memory_barrier,
+    DmaBuffer,
+    dma_alloc
 };
 
 global_asm!(include_str!("asm/crt0.s"));
@@ -97,13 +102,15 @@ pub extern "C" fn setup_mmio(hart_id: usize, dtb_ptr: *const u8) {
         panic!("PLIC not found in DTB");
     }
     
-    let virt_opt = find_mmio(&dtb, &["virtio,mmio"]);
+    let virt_opt = find_lowest_mmio(&dtb, &["virtio,mmio"]);
     
-    if let Some(virtio) = virt_opt {
+    if let Some(mut virtio) = virt_opt {
+        virtio.size = 0x8000;
         map_mmio(&virtio);
         virtio_init(virtio.base);
+        println!("VirtIO size = 0x{:X}", virtio.size);
     } else {
-        panic!("VirtIO not found in DTB");
+        println!("VirtIO not found in DTB");
     }
 
     // Store discovered information for later initialization.

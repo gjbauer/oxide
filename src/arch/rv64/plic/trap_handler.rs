@@ -3,6 +3,7 @@ use crate::uart;
 use crate::println;
 use core::arch::asm;
 use crate::errno::*;
+use crate::virtio;
 
 #[repr(C)]
 pub struct TrapFrame {
@@ -54,6 +55,11 @@ pub extern "C" fn trap_handler(hart_id: usize, scause: usize, frame: &mut TrapFr
             let irq = plic.claim(hart_id);
 
             match irq {
+                (1..=8) => {
+                    let device = &virtio::get().devices.lock()[irq as usize - 1];
+                    
+                    //device.handle_interrupt();
+                }
                 10 => {
                     uart::get().putchar(
                         uart::get().getchar()
@@ -75,7 +81,32 @@ pub extern "C" fn trap_handler(hart_id: usize, scause: usize, frame: &mut TrapFr
 
         // Unexpected trap
         _ => {
-            println!("Unexpected trap: {:#x}", scause);
+            let sepc: usize;
+            let stval: usize;
+            let satp: usize;
+            let sstatus: usize;
+
+            unsafe {
+                asm!(
+                "csrr {0}, sepc",
+                "csrr {1}, stval",
+                "csrr {2}, satp",
+                "csrr {3}, sstatus",
+                out(reg) sepc,
+                out(reg) stval,
+                out(reg) satp,
+                out(reg) sstatus,
+                options(nomem, nostack)
+                );
+            }
+
+            println!("Unexpected trap:");
+            println!("  scause  = {:#018x}", scause);
+            println!("  sepc    = {:#018x}", sepc);
+            println!("  stval   = {:#018x}", stval);
+            println!("  satp    = {:#018x}", satp);
+            println!("  sstatus = {:#018x}", sstatus);
+            println!("  hart    = {}", hart_id);
 
             loop {
                 core::hint::spin_loop();

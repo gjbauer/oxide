@@ -16,4 +16,22 @@ pub fn find_mmio(fdt: &Fdt<'_>, compatible: &[&str]) -> Option<MmioRegion> {
     })
 }
 
+pub fn find_lowest_mmio(fdt: &Fdt<'_>, compatible: &[&str]) -> Option<MmioRegion> {
+    fdt.all_nodes()
+        .filter(|node| {
+            node.compatible()
+                .map(|c| c.all().any(|s| compatible.contains(&s)))
+                .unwrap_or(false)
+        })
+        .filter_map(|node| {
+            let region = node.reg()?.next()?;
+
+            Some(MmioRegion {
+                base: region.starting_address as usize,
+                size: region.size?,
+            })
+        })
+        .min_by_key(|region| region.base)
+}
+
 
