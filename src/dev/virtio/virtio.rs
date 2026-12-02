@@ -49,7 +49,7 @@ pub const QUEUE_SEL: usize = 0x030;
 pub const QUEUE_NUM_MAX: usize = 0x034;
 pub const QUEUE_NUM: usize = 0x038;
 pub const QUEUE_READY: usize = 0x044;
-pub const QUEUE_NOTIFY: usize = 0x50;
+pub const QUEUE_NOTIFY: usize = 0x050;
 pub const QUEUE_DESC_LOW: usize = 0x080;
 pub const QUEUE_DESC_HIGH: usize = 0x084;
 pub const QUEUE_DRIVER_LOW: usize = 0x090;
@@ -94,7 +94,7 @@ pub struct VirtIO {
 }
 
 pub trait IRQHandler {
-    fn handle_interrupt(&self);
+    fn handle_interrupt(&mut self);
 }
 
 impl VirtIO {
@@ -219,9 +219,3 @@ pub fn set_device_features(dev_num: usize, features: u64) {
         get().virtio_write((dev_num * 0x1000) + 0x020, (features >> 32) as u32);
     }
 }
-
-/*
-#[unsafe(no_mangle)]
-pub extern "C" fn virtio_hw_init() {
-    get().init();
-}*/

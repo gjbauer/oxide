@@ -11,6 +11,10 @@ mod uart;
 mod virtio;
 #[path = "sys/errno.rs"]
 mod errno;
+#[path = "dev/block/block.rs"]
+mod block;
+#[path = "fs/vnode.rs"]
+mod vnode;
 
 mod dtb;
 mod lock;
@@ -22,6 +26,8 @@ use crate::uart::*;
 use crate::virtio::*;
 use crate::lock::*;
 use crate::errno::*;
+use crate::block::*;
+use crate::vnode::*;
 
 extern crate alloc;
 
