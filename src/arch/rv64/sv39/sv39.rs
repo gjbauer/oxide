@@ -89,6 +89,11 @@ pub fn dma_alloc(size: usize, align: u64) -> DmaBuffer {
         }
     }
     
+    unsafe {
+        let ptr = vaddr as *mut u8;
+        ptr.write_bytes(0, size);
+    }
+    
     DmaBuffer::new(vaddr as *mut u8, vaddr as usize, size)
 }
 

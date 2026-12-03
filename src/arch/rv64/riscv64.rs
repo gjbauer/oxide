@@ -108,7 +108,6 @@ pub extern "C" fn setup_mmio(hart_id: usize, dtb_ptr: *const u8) {
         virtio.size = 0x8000;
         map_mmio(&virtio);
         virtio_init(virtio.base);
-        println!("VirtIO size = 0x{:X}", virtio.size);
     } else {
         println!("VirtIO not found in DTB");
     }
