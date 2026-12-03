@@ -27,6 +27,7 @@ static mut pages4k: *mut u8 = 0x0 as *mut u8;
 static mut pages2m: *mut u8 = 0x0 as *mut u8;
 
 const MEGAPAGE_SIZE: u64 = 0x200000;
+const PAGE_SIZE: u64 = 4096;
 
 #[inline]
 pub fn memory_barrier() {
@@ -120,6 +121,7 @@ pub fn map(size: usize) -> *mut u8
         }
     } else {
         let mut fkb_size = size / 4096;
+        unsafe { LAST_ALLOC_END = (LAST_ALLOC_END + PAGE_SIZE - 1) & !(PAGE_SIZE - 1) };
         fkb_size = div_up(size, 4096);
         let j = next4kfreelist();
         for i in 0..j {
