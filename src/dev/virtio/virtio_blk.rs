@@ -3,6 +3,7 @@ use crate::virtio::*;
 use crate::get_device_features;
 use core::mem::size_of;
 use core::sync::atomic::{Ordering, AtomicBool};
+use alloc::vec;
 
 #[repr(C)]
 pub struct VirtioBlkReq {
@@ -140,7 +141,7 @@ impl IRQHandler for VIO_BLK {
 }
 
 impl BlockDevice for VIO_BLK {
-    fn read(&mut self, offset: usize) -> Option<Sector> {
+    fn read(&mut self, offset: usize, size: usize) -> Option<Sector> {
         self.request_completed.store(false, Ordering::Relaxed);
         
         let header = self.request_dma.virt_addr as *mut VirtioBlkReq;
@@ -181,7 +182,7 @@ impl BlockDevice for VIO_BLK {
             // Descriptor 1: Sector data
             self.desc.add(1).write_volatile(VirtqDesc {
                 addr: data_phys as u64,
-                len: 512,
+                len: size as u32,
                 flags: VIRTQ_DESC_F_NEXT | VIRTQ_DESC_F_WRITE,
                 next: 2,
             });
@@ -242,14 +243,14 @@ impl BlockDevice for VIO_BLK {
             }
         }
         
-        let mut buf: [u8; 512] = [0; 512];;
+        let mut buf: Box<[u8]> = vec![0; size].into_boxed_slice();
         
-        unsafe { core::ptr::copy_nonoverlapping(data, buf.as_mut_ptr(), 512); };
+        unsafe { core::ptr::copy_nonoverlapping(data, buf.as_mut_ptr(), size); };
         
         Some(Sector::new(buf))
     }
     
-    fn write(&mut self, offset: usize, sector: &mut Sector) {
+    fn write(&mut self, offset: usize, size: usize, sector: &mut Sector) {
         self.request_completed.store(false, Ordering::Relaxed);
         
         let header = self.request_dma.virt_addr as *mut VirtioBlkReq;
@@ -277,7 +278,7 @@ impl BlockDevice for VIO_BLK {
 
             status.write_volatile(0xFF);
             
-            core::ptr::copy_nonoverlapping(sector.data.as_mut_ptr(), data, 512);
+            core::ptr::copy_nonoverlapping(sector.data.as_mut_ptr(), data, size);
         }
         
         unsafe {
@@ -292,7 +293,7 @@ impl BlockDevice for VIO_BLK {
             // Descriptor 1: Sector data
             self.desc.add(1).write_volatile(VirtqDesc {
                 addr: data_phys as u64,
-                len: 512,
+                len: size as u32,
                 flags: VIRTQ_DESC_F_NEXT,
                 next: 2,
             });
