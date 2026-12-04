@@ -1,4 +1,5 @@
 use crate::print;
+use crate::Spinlock;
 
 extern crate alloc;
 
@@ -6,6 +7,8 @@ use core::alloc::{GlobalAlloc, Layout};
 use crate::arch::*;
 
 pub use crate::arch::*;
+
+pub static ALLOC_LOCK: Spinlock = Spinlock::new();
 
 pub struct PantherAllocator;
 
@@ -83,6 +86,7 @@ fn size24_malloc() -> *mut u8
     
         let struct_ptr: &mut size24_block = &mut *ptr.cast::<size24_block>();
         size24s = struct_ptr.next;
+        ALLOC_LOCK.unlock();
         ptr.add(core::mem::size_of::<usize>())
     }
 }
@@ -120,6 +124,7 @@ fn size32_malloc() -> *mut u8
     
         let struct_ptr: &mut size32_block = &mut *ptr.cast::<size32_block>();
         size32s = struct_ptr.next;
+        ALLOC_LOCK.unlock();
         ptr.add(core::mem::size_of::<usize>())
     }
 }
@@ -157,6 +162,7 @@ fn size40_malloc() -> *mut u8
     
         let struct_ptr: &mut size40_block = &mut *ptr.cast::<size40_block>();
         size40s = struct_ptr.next;
+        ALLOC_LOCK.unlock();
         ptr.add(core::mem::size_of::<usize>())
     }
 }
@@ -194,6 +200,7 @@ fn size64_malloc() -> *mut u8
     
         let struct_ptr: &mut size64_block = &mut *ptr.cast::<size64_block>();
         size64s = struct_ptr.next;
+        ALLOC_LOCK.unlock();
         ptr.add(core::mem::size_of::<usize>())
     }
 }
@@ -231,6 +238,7 @@ fn size72_malloc() -> *mut u8
     
         let struct_ptr: &mut size72_block = &mut *ptr.cast::<size72_block>();
         size72s = struct_ptr.next;
+        ALLOC_LOCK.unlock();
         ptr.add(core::mem::size_of::<usize>())
     }
 }
@@ -268,6 +276,7 @@ fn size136_malloc() -> *mut u8
     
         let struct_ptr: &mut size136_block = &mut *ptr.cast::<size136_block>();
         size136s = struct_ptr.next;
+        ALLOC_LOCK.unlock();
         ptr.add(core::mem::size_of::<usize>())
     }
 }
@@ -305,6 +314,7 @@ fn size264_malloc() -> *mut u8
     
         let struct_ptr: &mut size264_block = &mut *ptr.cast::<size264_block>();
         size264s = struct_ptr.next;
+        ALLOC_LOCK.unlock();
         ptr.add(core::mem::size_of::<usize>())
     }
 }
@@ -342,6 +352,7 @@ fn size520_malloc() -> *mut u8
     
         let struct_ptr: &mut size520_block = &mut *ptr.cast::<size520_block>();
         size520s = struct_ptr.next;
+        ALLOC_LOCK.unlock();
         ptr.add(core::mem::size_of::<usize>())
     }
 }
@@ -379,6 +390,7 @@ fn size1032_malloc() -> *mut u8
     
         let struct_ptr: &mut size1032_block = &mut *ptr.cast::<size1032_block>();
         size1032s = struct_ptr.next;
+        ALLOC_LOCK.unlock();
         ptr.add(core::mem::size_of::<usize>())
     }
 }
@@ -416,6 +428,7 @@ fn size2056_malloc() -> *mut u8
     
         let struct_ptr: &mut size2056_block = &mut *ptr.cast::<size2056_block>();
         size2056s = struct_ptr.next;
+        ALLOC_LOCK.unlock();
         ptr.add(core::mem::size_of::<usize>())
     }
 }
@@ -425,41 +438,43 @@ fn size2056_malloc() -> *mut u8
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pfree(ptr: *mut u8)
 {
+    ALLOC_LOCK.lock();
     let block = ptr.sub(1 * core::mem::size_of::<usize>());
     let size = block.cast::<u64>().read_volatile();
     match size {
         24 => {
             stats.chunks_freed += 1;
-            return size24_free(block)},
+            size24_free(block)},
         32 => {
             stats.chunks_freed += 1;
-            return size32_free(block)},
+            size32_free(block)},
         40 => {
             stats.chunks_freed += 1;
-            return size40_free(block)},
+            size40_free(block)},
         64 => {
             stats.chunks_freed += 1;
-            return size64_free(block)},
+            size64_free(block)},
         72 => {
             stats.chunks_freed += 1;
-            return size72_free(block)},
+            size72_free(block)},
         136 => {
             stats.chunks_freed += 1;
-            return size136_free(block)},
+            size136_free(block)},
         264 => {
             stats.chunks_freed += 1;
-            return size264_free(block)},
+            size264_free(block)},
         520 => {
             stats.chunks_freed += 1;
-            return size520_free(block)},
+            size520_free(block)},
         1032 => {
             stats.chunks_freed += 1;
-            return size1032_free(block)},
+            size1032_free(block)},
         2056 => {
             stats.chunks_freed += 1;
-            return size2056_free(block)},
+            size2056_free(block)},
         _ => big_free(block),
     }
+    ALLOC_LOCK.unlock();
 }
 
 #[unsafe(no_mangle)]
@@ -471,33 +486,43 @@ pub unsafe extern "C" fn pmalloc(mut size: usize) -> *mut u8
     
     match size {
         24 => {
+            ALLOC_LOCK.lock();
             stats.chunks_allocated += 1;
             return size24_malloc()},
         32 => {
+            ALLOC_LOCK.lock();
             stats.chunks_allocated += 1;
             return size32_malloc()},
         40 => {
+            ALLOC_LOCK.lock();
             stats.chunks_allocated += 1;
             return size40_malloc()},
         64 => {
+            ALLOC_LOCK.lock();
             stats.chunks_allocated += 1;
             return size64_malloc()},
         72 => {
+            ALLOC_LOCK.lock();
             stats.chunks_allocated += 1;
             return size72_malloc()},
         136 => {
+            ALLOC_LOCK.lock();
             stats.chunks_allocated += 1;
             return size136_malloc()},
         264 => {
+            ALLOC_LOCK.lock();
             stats.chunks_allocated += 1;
             return size264_malloc()},
         520 => {
+            ALLOC_LOCK.lock();
             stats.chunks_allocated += 1;
             return size520_malloc()},
         1032 => {
+            ALLOC_LOCK.lock();
             stats.chunks_allocated += 1;
             return size1032_malloc()},
         2056 => {
+            ALLOC_LOCK.lock();
             stats.chunks_allocated += 1;
             return size2056_malloc()},
         _ => {

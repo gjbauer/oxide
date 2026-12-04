@@ -1,6 +1,9 @@
 use core::arch::global_asm;
 use core::arch::asm;
+use alloc::string::String;
 
+#[path = "soc/virt.rs"]
+mod virt;
 #[path = "sv39/sv39.rs"]
 pub mod sv39;
 #[path = "plic/trap_handler.rs"]
@@ -15,6 +18,8 @@ use crate::{find_mmio, find_lowest_mmio};
 use crate::MmioRegion;
 use fdt::Fdt;
 use crate::virtio_init;
+
+pub static mut SOC: &'static str = "";
 
 pub const VIRTIO_STRIDE: usize = 0x1000;
 
@@ -34,6 +39,10 @@ pub use sv39::{
 
 pub use plic::{
     enable_irq
+};
+
+pub use virt::{
+    virt_uart_irq_init
 };
 
 global_asm!(include_str!("asm/crt0.s"));
@@ -77,12 +86,35 @@ pub fn map_mmio(mmio: &MmioRegion) {
     }
 }
 
+fn map_dtb(dtb: usize, len: usize) {
+    let page_start = dtb & !(PAGE_SIZE as usize - 1);
+    let page_end = (dtb + len)
+        .checked_add(PAGE_SIZE as usize - 1)
+        .expect("MMIO alignment overflow")
+        & !(PAGE_SIZE as usize - 1);
+
+    for addr in (page_start..page_end).step_by(PAGE_SIZE as usize) {
+        unsafe {
+            sv39::map_page(
+                core::ptr::addr_of_mut!(sv39::root_page_table),
+                addr,
+                addr,
+                sv39::KERNEL_RW,
+            );
+        }
+    }
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn setup_mmio(hart_id: usize, dtb_ptr: *const u8) {
     let dtb = unsafe {
         Fdt::from_ptr(dtb_ptr as *const u8)
             .expect("Invalid DTB")
     };
+    
+    let len: usize;
+    unsafe { len = dtb.total_size(); };
+    map_dtb(dtb_ptr as usize, len);
     
     /* Initialize UART first so we can communicate state for
      * the future.
@@ -95,6 +127,8 @@ pub extern "C" fn setup_mmio(hart_id: usize, dtb_ptr: *const u8) {
     } else {
         panic!("UART not found in DTB");
     }
+    
+    println!("This is a devicetree representation of a {}", dtb.root().model());
     
     let plic_opt = find_mmio(&dtb, &["sifive,plic-1.0.0", "riscv,plic0"]);
     
@@ -117,6 +151,7 @@ pub extern "C" fn setup_mmio(hart_id: usize, dtb_ptr: *const u8) {
     }
 
     // Store discovered information for later initialization.
+    unsafe { SOC = dtb.root().model(); };
 }
 
 #[unsafe(no_mangle)]

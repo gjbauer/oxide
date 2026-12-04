@@ -54,38 +54,8 @@ fn panic(info: &PanicInfo) -> ! {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn kmain(hart_id: usize) -> ! {
+pub extern "C" fn kmain(hart_id: usize, dtb_ptr: *const u8) -> ! {
     println!("Hart ID = {}", hart_id);
-    
-    /*let len: usize;
-    unsafe { len = dtb_len(dtb_ptr).expect("Could not determine DTB size"); }
-    let dtb_bytes: &[u8] = unsafe {
-        slice::from_raw_parts(dtb_ptr, len)
-    };
-    let fdt = fdt::Fdt::new(dtb_bytes).unwrap();
-    plic_init(hart_id);
-    
-    println!("This is a devicetree representation of a {}", fdt.root().model());
-    println!("...which is compatible with at least: {}", fdt.root().compatible().first());
-    println!("...and has {} CPU(s)", fdt.cpus().count());
-    println!(
-        "...and has at least one memory location at: {:#X}\n",
-        fdt.memory().regions().next().unwrap().starting_address as usize
-    );
-
-    let chosen = fdt.chosen();
-    if let Some(bootargs) = chosen.bootargs() {
-        println!("The bootargs are: {:?}", bootargs);
-    }
-
-    let soc = fdt.find_node("/soc");
-    println!("Does it have a `/soc` node? {}", if soc.is_some() { "yes" } else { "no" });
-    if let Some(soc) = soc {
-        println!("...and it has the following children:");
-        for child in soc.children() {
-            println!("    {}", child.name);
-        }
-    }*/
     
     println!("Hello, world!");
     
@@ -141,7 +111,7 @@ pub extern "C" fn kmain(hart_id: usize) -> ! {
         println!("Sector count: {}", blk.sector_count());
         println!("Attempting to read sector 0...");
 
-        match blk.read(0, 512) {
+        match blk.read(0, 1) {
             Some(sector) => {
                 println!("Successfully read sector 0!");
                     // Print sector contents here.
@@ -153,10 +123,10 @@ pub extern "C" fn kmain(hart_id: usize) -> ! {
                 }
             }
                             
-            let text = "hello from disk write!";
+            let byte = b'0' + hart_id as u8;
 
-            let bytes = text.as_bytes();
-            let mut buf: Box<[u8]> = vec![0; bytes.len()].into_boxed_slice();
+            let bytes = core::str::from_utf8(core::slice::from_ref(&byte)).unwrap().as_bytes();
+            let mut buf: Box<[u8]> = vec![0; 512].into_boxed_slice();
             let mut sector = Sector::new(buf);
             sector.data[..bytes.len()].copy_from_slice(bytes);
             
@@ -174,6 +144,8 @@ pub extern "C" fn kmain(hart_id: usize) -> ! {
                 }
             }
     }
+    drop(guard);
+    drop(vdev);
 
     loop {
         unsafe {

@@ -1,2 +1,5 @@
 
-pub const ENOSYS: usize = 1;
+#[derive(Debug)]
+pub enum errno {
+    ENOSYS = 1,
+}

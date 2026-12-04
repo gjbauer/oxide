@@ -1,8 +1,8 @@
-use crate::arch::plic;
+use crate::arch::*;
 use crate::uart;
 use crate::println;
 use core::arch::asm;
-use crate::errno::*;
+use crate::errno::errno::*;
 use crate::virtio;
 use crate::virtio_handle_interrupt;
 
@@ -54,19 +54,13 @@ pub extern "C" fn trap_handler(hart_id: usize, scause: usize, frame: &mut TrapFr
         (true, 9) => {
             let plic = plic::get();
             let irq = plic.claim(hart_id);
-
-            match irq {
-                (1..=8) => {
-                    virtio_handle_interrupt(irq as usize - 1);
+            
+            unsafe {
+                match SOC {
+                    "riscv-virtio,qemu" => { virt::virt_interrupt(irq); }
+                    _ => {}
                 }
-                10 => {
-                    uart::get().putchar(
-                        uart::get().getchar()
-                    );
-                }
-                _ => {}
             }
-
             if irq != 0 {
                 plic.complete(hart_id, irq);
             }
@@ -141,6 +135,6 @@ fn handle_syscall(frame: &mut TrapFrame) {
         }
 
         // Unimplemented system call (-ENOSYS)
-        _ => ENOSYS,
+        _ => ENOSYS as usize,
     };
 }

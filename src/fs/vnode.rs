@@ -1,0 +1,109 @@
+use alloc::boxed::Box;
+use alloc::sync::{Arc, Weak};
+use core::any::Any;
+use alloc::collections::BTreeMap;
+use spin::Mutex;
+use core::sync::atomic::AtomicU32;
+use core::result::Result;
+
+pub struct VnodeCache {
+    entries: Mutex<
+        BTreeMap<(u64, u64), Weak<Vnode>>
+    >,
+}
+
+pub struct VnodeAttr {
+    pub v_type: VnodeType,
+    pub inode: u64,
+    pub size: u64,
+    pub mode: u32,
+    pub uid: u32,
+    pub gid: u32,
+    pub nlink: u32,
+    pub block_size: u32,
+    pub blocks: u64,
+}
+
+pub struct Mount {
+    pub m_id: u64,
+    pub m_ops: Arc<dyn VfsOps>,
+    pub m_data: Mutex<Box<dyn Any>>,
+}
+
+pub type VnodeRef = Arc<Vnode>;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VnodeType {
+    VNone,
+    VReg,
+    VDir,
+    VBlk,
+    VChr,
+    VLnk,
+    VSock,
+    VFifo,
+    VBad,
+}
+
+pub struct Vnode {
+    pub v_type: VnodeType,
+    pub v_id: u64,
+    pub v_flags: AtomicU32,
+
+    pub v_mount: Weak<Mount>,
+    pub v_ops: Arc<dyn VnodeOps>,
+
+    pub v_data: Mutex<Box<dyn Any>>,
+}
+
+pub trait VnodeOps {
+    fn lookup(
+        &self,
+        vnode: &Vnode,
+        name: &str,
+    ) -> Result<VnodeRef, u64>;
+
+    fn read(
+        &self,
+        vnode: &Vnode,
+        offset: u64,
+        buf: &mut [u8],
+        size: usize,
+    ) -> Result<usize, u64>;
+
+    fn write(
+        &self,
+        vnode: &Vnode,
+        offset: u64,
+        buf: &[u8],
+        size: usize,
+    ) -> Result<usize, u64>;
+
+    fn getattr(
+        &self,
+        vnode: &Vnode,
+    ) -> Result<VnodeAttr, u64>;
+}
+
+pub trait VfsOps {
+    fn root(
+        &self,
+        mount: &Mount,
+    ) -> Result<VnodeRef, u64>;
+
+    fn vget(
+        &self,
+        mount: &Mount,
+        inode: u64,
+    ) -> Result<VnodeRef, u64>;
+
+    fn sync(
+        &self,
+        mount: &Mount,
+    ) -> Result<u64, u64>;
+
+    fn unmount(
+        &self,
+        mount: &Mount,
+    ) -> Result<u64, u64>;
+}

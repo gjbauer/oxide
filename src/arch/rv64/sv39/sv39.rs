@@ -1,8 +1,11 @@
 use crate::uart;
 use crate::println;
+use crate::Spinlock;
 
 use core::arch::asm;
 use core::ptr::read_volatile;
+
+pub static MAP_LOCK: Spinlock = Spinlock::new();
 
 const PPN_MASK: usize = (1 << 44) - 1;
 
@@ -27,7 +30,7 @@ static mut pages4k: *mut u8 = 0x0 as *mut u8;
 static mut pages2m: *mut u8 = 0x0 as *mut u8;
 
 const MEGAPAGE_SIZE: u64 = 0x200000;
-const PAGE_SIZE: u64 = 4096;
+pub const PAGE_SIZE: u64 = 4096;
 
 #[inline]
 pub fn memory_barrier() {
@@ -61,6 +64,7 @@ impl DmaBuffer {
 }
 
 pub fn dma_alloc(size: usize, align: u64) -> DmaBuffer {
+    MAP_LOCK.lock();
     let mut dmb_size = size / 0x100000;
     let mut vaddr = 0;
     if dmb_size >= 1 {
@@ -95,11 +99,14 @@ pub fn dma_alloc(size: usize, align: u64) -> DmaBuffer {
         ptr.write_bytes(0, size);
     }
     
+    MAP_LOCK.unlock();
+    
     DmaBuffer::new(vaddr as *mut u8, vaddr as usize, size)
 }
 
 pub fn map(size: usize) -> *mut u8
 {
+    MAP_LOCK.lock();
     let mut dmb_size = size / 0x100000;
     let mut vaddr = unsafe { LAST_ALLOC_END };
     if dmb_size >= 1 {
@@ -138,6 +145,8 @@ pub fn map(size: usize) -> *mut u8
             }
         }
     }
+    
+    MAP_LOCK.unlock();
     
     vaddr as *mut u8
 }
@@ -262,6 +271,7 @@ pub unsafe fn get_pte(va: usize) -> Option<*mut u64>
 }
 
 pub fn unmap(va: usize) {
+    MAP_LOCK.lock();
     unsafe {
     let pte_opt = get_pte(va);
     if pte_opt.is_none() { return; }
@@ -272,6 +282,7 @@ pub fn unmap(va: usize) {
     *pte = 0;
     core::arch::asm!("sfence.vma");
     }
+    MAP_LOCK.unlock();
 }
 
 pub fn big_malloc(size: usize) -> *mut u8
@@ -287,10 +298,12 @@ pub fn big_malloc(size: usize) -> *mut u8
     };
     
     unsafe {
+        MAP_LOCK.lock();
         stats.pages_mapped += pages_needed as u64;
         stats.chunks_allocated += 1;
     
         new_block.cast::<u64>().write(size as u64);
+        MAP_LOCK.unlock();
         
         new_block.add(1 * core::mem::size_of::<usize>())
     }
@@ -324,9 +337,13 @@ pub fn big_free(ptr: *mut u8)
                 let pa = ppn << 12;;
                 
                 if size >= 0x100000 {
+                    MAP_LOCK.lock();
                     push2m(pa as usize);
+                    MAP_LOCK.unlock();
                 } else {
+                    MAP_LOCK.lock();
                     push4k(pa as usize);
+                    MAP_LOCK.unlock();
                 }
             }
             unmap(ptr.add(i * page_size) as usize)

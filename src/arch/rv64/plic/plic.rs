@@ -1,9 +1,10 @@
-use crate::lock::*;
+use crate::arch::*;
+use crate::arch;
 
 use spin::Once;
 
 pub struct Plic {
-    base: usize,
+    pub base: usize,
 }
 
 impl Plic {
@@ -15,7 +16,7 @@ impl Plic {
         2 * hart_id + 1
     }
 
-    fn enable_addr(&self, hart_id: usize, irq: u32) -> usize {
+    pub fn enable_addr(&self, hart_id: usize, irq: u32) -> usize {
         let context = Self::context(hart_id);
         self.base + 0x2000
             + 0x80 * context
@@ -33,22 +34,10 @@ impl Plic {
 
     pub fn init(&self, hart_id: usize) {
         unsafe {
-            // UART IRQ 10 priority = 5
-            core::ptr::write_volatile(
-                (self.base + 4 * 10) as *mut u32,
-                5,
-            );
-
-            // Enable UART IRQ 10 for this hart
-            let enable = self.enable_addr(hart_id, 10);
-            let current =
-                core::ptr::read_volatile(enable as *const u32);
-
-            core::ptr::write_volatile(
-                enable as *mut u32,
-                current | (1 << 10),
-            );
-
+            match SOC {
+                "riscv-virtio,qemu" => { virt_uart_irq_init(hart_id); }
+                _ => {}
+            }
             // Allow interrupts with priority > 0
             core::ptr::write_volatile(
                 self.threshold_addr(hart_id) as *mut u32,

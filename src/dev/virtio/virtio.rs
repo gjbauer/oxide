@@ -189,7 +189,6 @@ impl VirtIO {
 }
 
 static VIRTIO: Once<VirtIO> = Once::new();
-pub static VIO_LOCK: Spinlock = Spinlock::new();
 
 pub fn virtio_init(base: usize) {
     VIRTIO.call_once(|| VirtIO::new(base));
