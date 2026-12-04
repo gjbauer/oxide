@@ -28,11 +28,13 @@ use crate::lock::*;
 use crate::errno::*;
 use crate::block::*;
 use crate::vnode::*;
+use crate::virtio_blk::VIO_BLK;
 
 extern crate alloc;
 
 use alloc::vec::Vec;
 use alloc::vec;
+use alloc::boxed::Box;
 use core::{slice, str};
 use core::ptr;
 
@@ -126,6 +128,52 @@ pub extern "C" fn kmain(hart_id: usize) -> ! {
     }
 
     println!("Final vector: {numbers:?}"); // [20, 50, 60]
+    
+    let vdev = virtio::get().devices.lock();
+    
+    // Keep the guard alive in scope
+    let mut guard = vdev[7].lock();
+
+    // Downcast by mutable reference (or use .as_any().downcast_ref::<VIO_BLK>())
+    if let Some(blk) = guard.as_any_mut().downcast_mut::<VIO_BLK>() {
+        // Use blk here while the lock is held
+        
+        println!("Sector count: {}", blk.sector_count());
+        println!("Attempting to read sector 0...");
+
+        match blk.read(0, 512) {
+            Some(sector) => {
+                println!("Successfully read sector 0!");
+                    // Print sector contents here.
+                    let s: &str = core::str::from_utf8(&sector.data).expect("Invalid UTF-8");
+                    println!("{}", s);
+                }
+                None => {
+                    println!("Failed to read sector 0!");
+                }
+            }
+                            
+            let text = "hello from disk write!";
+
+            let bytes = text.as_bytes();
+            let mut buf: Box<[u8]> = vec![0; bytes.len()].into_boxed_slice();
+            let mut sector = Sector::new(buf);
+            sector.data[..bytes.len()].copy_from_slice(bytes);
+            
+            blk.write(0, 512, &mut sector);
+                            
+            match blk.read(0, 512) {
+                Some(sector) => {
+                    println!("Successfully read sector 0!");
+                    // Print sector contents here.
+                    let s: &str = core::str::from_utf8(&sector.data).expect("Invalid UTF-8");
+                    println!("{}", s);
+                }
+                None => {
+                    println!("Failed to read sector 0!");
+                }
+            }
+    }
 
     loop {
         unsafe {

@@ -32,6 +32,10 @@ pub use sv39::{
     dma_alloc
 };
 
+pub use plic::{
+    enable_irq
+};
+
 global_asm!(include_str!("asm/crt0.s"));
 
 pub fn map_mmio(mmio: &MmioRegion) {

@@ -96,3 +96,24 @@ pub extern "C" fn plic_init(hart_id: usize) {
 pub fn get() -> &'static Plic {
     PLIC.get().expect("PLIC not initialized")
 }
+
+pub fn enable_irq(irq: u32) {
+    let plic = get();
+    // UART IRQ priority = 5
+    unsafe {
+        core::ptr::write_volatile(
+            (plic.base + 4 * irq as usize) as *mut u32,
+            5,
+        );
+    }
+    // Enable UART IRQ for this hart
+    let enable = plic.enable_addr(0, irq);
+    unsafe {
+        let current = core::ptr::read_volatile(enable as *const u32);
+
+        core::ptr::write_volatile(
+            enable as *mut u32,
+            current | (1 << irq % 32),
+        );
+    }
+}

@@ -4,6 +4,7 @@ use crate::println;
 use core::arch::asm;
 use crate::errno::*;
 use crate::virtio;
+use crate::virtio_handle_interrupt;
 
 #[repr(C)]
 pub struct TrapFrame {
@@ -56,9 +57,7 @@ pub extern "C" fn trap_handler(hart_id: usize, scause: usize, frame: &mut TrapFr
 
             match irq {
                 (1..=8) => {
-                    let device = &virtio::get().devices.lock()[irq as usize - 1];
-                    
-                    //device.handle_interrupt();
+                    virtio_handle_interrupt(irq as usize - 1);
                 }
                 10 => {
                     uart::get().putchar(

@@ -31,8 +31,6 @@ pub struct VIO_BLK {
     used: *mut VirtqUsed,
 
     last_used_idx: u16,
-    
-    request_completed: AtomicBool,
 }
 
 impl VIO_BLK {
@@ -112,37 +110,23 @@ impl VIO_BLK {
         
         println!("VIO_BLK: Driver and device initialized!");
         
-        Self { dev_num, features, dma, request_dma, desc, avail, used, last_used_idx: 0, request_completed: AtomicBool::new(false) }
+        Self { dev_num, features, dma, request_dma, desc, avail, used, last_used_idx: 0 }
     }
 }
 
-impl IRQHandler for VIO_BLK {
-    fn handle_interrupt(&mut self) {
-        unsafe {
-            let status = get().virtio_read((self.dev_num * VIRTIO_STRIDE) + VIRTIO_INTERRUPT_STATUS);
+impl AsAny for VIO_BLK {
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
 
-            get().virtio_write((self.dev_num * VIRTIO_STRIDE) + VIRTIO_INTERRUPT_ACK, status);
-
-            if status & VIRTIO_IRQ_USED_BUFFER != 0 {
-                // Process completed virtqueue requests.
-                memory_barrier();
-
-                self.request_completed.store(
-                    true,
-                    Ordering::Release
-                );
-            }
-
-            if status & VIRTIO_IRQ_CONFIG_CHANGE != 0 {
-                // Handle device configuration changes.
-            }
-        }
+    fn as_any_mut(&mut self) -> &mut dyn Any {
+        self
     }
 }
 
 impl BlockDevice for VIO_BLK {
     fn read(&mut self, offset: usize, size: usize) -> Option<Sector> {
-        self.request_completed.store(false, Ordering::Relaxed);
+        VIRTIO_COMPLETED[self.dev_num].store(false, Ordering::Relaxed);
         
         let header = self.request_dma.virt_addr as *mut VirtioBlkReq;
 
@@ -150,15 +134,19 @@ impl BlockDevice for VIO_BLK {
             self.request_dma.virt_addr.add(16)
         };
 
+        let header_size = size_of::<VirtioBlkReq>();
+        let status_offset = header_size + size;
+
         let status = unsafe {
-            self.request_dma.virt_addr.add(528)
+            self.request_dma.virt_addr.add(status_offset)
         };
+
+        let status_phys =
+            self.request_dma.phys_addr + status_offset;
         
         let header_phys = self.request_dma.phys_addr;
 
         let data_phys = self.request_dma.phys_addr + 16;
-
-        let status_phys = self.request_dma.phys_addr + 528;
         
         unsafe {
             header.write_volatile(VirtioBlkReq {
@@ -214,7 +202,7 @@ impl BlockDevice for VIO_BLK {
         get().virtio_write((self.dev_num * VIRTIO_STRIDE) + QUEUE_NOTIFY, 0);
         
         loop {
-            if self.request_completed.swap(false, Ordering::Acquire) {
+            if VIRTIO_COMPLETED[self.dev_num].load(Ordering::Acquire) {
                 memory_barrier();
 
                 let used_idx = unsafe {
@@ -251,23 +239,27 @@ impl BlockDevice for VIO_BLK {
     }
     
     fn write(&mut self, offset: usize, size: usize, sector: &mut Sector) {
-        self.request_completed.store(false, Ordering::Relaxed);
-        
+        VIRTIO_COMPLETED[self.dev_num].store(false, Ordering::Relaxed);
+
         let header = self.request_dma.virt_addr as *mut VirtioBlkReq;
 
         let data = unsafe {
             self.request_dma.virt_addr.add(16)
         };
 
+        let header_size = size_of::<VirtioBlkReq>();
+        let status_offset = header_size + size;
+
         let status = unsafe {
-            self.request_dma.virt_addr.add(528)
+            self.request_dma.virt_addr.add(status_offset)
         };
+
+        let status_phys =
+            self.request_dma.phys_addr + status_offset;
         
         let header_phys = self.request_dma.phys_addr;
 
         let data_phys = self.request_dma.phys_addr + 16;
-
-        let status_phys = self.request_dma.phys_addr + 528;
         
         unsafe {
             header.write_volatile(VirtioBlkReq {
@@ -325,7 +317,7 @@ impl BlockDevice for VIO_BLK {
         get().virtio_write((self.dev_num * VIRTIO_STRIDE) + QUEUE_NOTIFY, 0);
         
         loop {
-            if self.request_completed.swap(false, Ordering::Acquire) {
+            if VIRTIO_COMPLETED[self.dev_num].load(Ordering::Acquire) {
                 memory_barrier();
 
                 let used_idx = unsafe {

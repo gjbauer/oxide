@@ -8,8 +8,10 @@ use crate::Spinlock;
 use alloc::vec::Vec;
 use alloc::boxed::Box;
 use core::any::Any;
+use alloc::sync::Arc;
+use core::sync::atomic::{Ordering, AtomicBool};
 
-mod virtio_blk;
+pub mod virtio_blk;
 use crate::virtio::virtio_blk::VIO_BLK;
 mod virtio_unoccupied;
 use crate::virtio::virtio_unoccupied::VIO_NON;
@@ -57,6 +59,11 @@ pub const QUEUE_DRIVER_HIGH: usize = 0x094;
 pub const QUEUE_DEVICE_LOW: usize = 0x0A0;
 pub const QUEUE_DEVICE_HIGH: usize = 0x0A4;
 
+pub const VIRTIO_COUNT: usize = 8;
+
+pub static VIRTIO_COMPLETED: [AtomicBool; VIRTIO_COUNT] =
+    [const { AtomicBool::new(false) }; VIRTIO_COUNT];
+
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct VirtqDesc {
@@ -90,11 +97,12 @@ pub struct VirtqUsed {
 
 pub struct VirtIO {
     base: usize,
-    pub devices: Mutex<Vec<Box<dyn IRQHandler + Send + Sync>>>
+    pub devices: Mutex<Vec<Arc<Mutex<Box<dyn AsAny + Send + Sync>>>>>
 }
 
-pub trait IRQHandler {
-    fn handle_interrupt(&mut self);
+pub trait AsAny: Any {
+    fn as_any(&self) -> &dyn Any;
+    fn as_any_mut(&mut self) -> &mut dyn Any;
 }
 
 impl VirtIO {
@@ -148,25 +156,26 @@ impl VirtIO {
                 
                 match device_id {
                         VIRTIO_NETWORK => {
-                            devices.push(Box::new(VIO_NON::new(i)));
+                            devices.push(Arc::new(Mutex::new(Box::new(VIO_NON::new(i)))));
                         }
                         VIRTIO_BLOCK => {
-                            devices.push(Box::new(VIO_BLK::new(i)));
+                            devices.push(Arc::new(Mutex::new(Box::new(VIO_BLK::new(i)))));
+                            enable_irq(i as u32 + 1);
                         }
                         VIRTIO_CONSOLE => {
-                            devices.push(Box::new(VIO_NON::new(i)));
+                            devices.push(Arc::new(Mutex::new(Box::new(VIO_NON::new(i)))));
                         }
                         VIRTIO_ENTROPY => {
-                            devices.push(Box::new(VIO_NON::new(i)));
+                            devices.push(Arc::new(Mutex::new(Box::new(VIO_NON::new(i)))));
                         }
                         VIRTIO_GPU => {
-                            devices.push(Box::new(VIO_NON::new(i)));
+                            devices.push(Arc::new(Mutex::new(Box::new(VIO_NON::new(i)))));
                         }
                         VIRTIO_INPUT => {
-                            devices.push(Box::new(VIO_NON::new(i)));
+                            devices.push(Arc::new(Mutex::new(Box::new(VIO_NON::new(i)))));
                         }
                         _ => {
-                            devices.push(Box::new(VIO_NON::new(i)));
+                            devices.push(Arc::new(Mutex::new(Box::new(VIO_NON::new(i)))));
                         }
                 }
 
@@ -217,5 +226,31 @@ pub fn set_device_features(dev_num: usize, features: u64) {
 
         get().virtio_write((dev_num * 0x1000) + 0x024, 1);
         get().virtio_write((dev_num * 0x1000) + 0x020, (features >> 32) as u32);
+    }
+}
+
+pub fn virtio_handle_interrupt(dev_num: usize) {
+    let offset = dev_num * VIRTIO_STRIDE;
+
+    let status = get().virtio_read(
+        offset + VIRTIO_INTERRUPT_STATUS
+    );
+
+    get().virtio_write(
+        offset + VIRTIO_INTERRUPT_ACK,
+        status
+    );
+
+    if status & VIRTIO_IRQ_USED_BUFFER != 0 {
+        memory_barrier();
+
+        VIRTIO_COMPLETED[dev_num].store(
+            true,
+            Ordering::Release
+        );
+    }
+
+    if status & VIRTIO_IRQ_CONFIG_CHANGE != 0 {
+        // Handle configuration changes later.
     }
 }
