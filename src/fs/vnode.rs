@@ -5,6 +5,7 @@ use alloc::collections::BTreeMap;
 use spin::Mutex;
 use core::sync::atomic::AtomicU32;
 use core::result::Result;
+use crate::errno::*;
 
 pub struct VnodeCache {
     entries: Mutex<
@@ -61,7 +62,7 @@ pub trait VnodeOps {
         &self,
         vnode: &Vnode,
         name: &str,
-    ) -> Result<VnodeRef, u64>;
+    ) -> Result<VnodeRef, errno>;
 
     fn read(
         &self,
@@ -69,7 +70,7 @@ pub trait VnodeOps {
         offset: u64,
         buf: &mut [u8],
         size: usize,
-    ) -> Result<usize, u64>;
+    ) -> Result<usize, errno>;
 
     fn write(
         &self,
@@ -77,33 +78,33 @@ pub trait VnodeOps {
         offset: u64,
         buf: &[u8],
         size: usize,
-    ) -> Result<usize, u64>;
+    ) -> Result<usize, errno>;
 
     fn getattr(
         &self,
         vnode: &Vnode,
-    ) -> Result<VnodeAttr, u64>;
+    ) -> Result<VnodeAttr, errno>;
 }
 
 pub trait VfsOps {
     fn root(
         &self,
         mount: &Mount,
-    ) -> Result<VnodeRef, u64>;
+    ) -> Result<VnodeRef, errno>;
 
     fn vget(
         &self,
         mount: &Mount,
         inode: u64,
-    ) -> Result<VnodeRef, u64>;
+    ) -> Result<VnodeRef, errno>;
 
     fn sync(
         &self,
         mount: &Mount,
-    ) -> Result<u64, u64>;
+    ) -> Result<u64, errno>;
 
     fn unmount(
         &self,
         mount: &Mount,
-    ) -> Result<u64, u64>;
+    ) -> Result<u64, errno>;
 }
