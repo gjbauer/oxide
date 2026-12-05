@@ -28,6 +28,8 @@ pub struct VnodeAttr {
 pub struct Mount {
     pub m_id: u64,
     pub m_ops: Arc<dyn VfsOps>,
+    pub m_device: Arc<dyn BlockDevice>,
+    pub m_vnodecovered: Option<Arc<Vnode>>,
     pub m_data: Mutex<Box<dyn Any>>,
 }
 
