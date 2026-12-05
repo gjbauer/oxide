@@ -82,17 +82,23 @@ primary_hart:
     li t0, 0x1f
     csrw pmpcfg0, t0
     
-    /* Parse device tree and setup identity mapping for MMIO */
-    mv a0, s0
-    mv a1, s1
-    call setup_mmio
-    
     /* Setup identity map for kernel based upon linker symbols */
     call setup_rx_identity_mapping
     call setup_rw_identity_mapping
     call setup_ro_identity_mapping
     
+    /* Setup memory re-claim pool */
     call mem_init
+    
+    /* Initialize devfs */
+    call devfsinit
+    
+    /* Parse device tree and setup identity mapping for MMIO */
+    mv a0, s0
+    mv a1, s1
+    call setup_mmio
+    
+    /* Mount devfs */
     
     /* Publish completed initialization */
     fence rw, w

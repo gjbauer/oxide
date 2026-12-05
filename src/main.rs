@@ -13,8 +13,8 @@ mod virtio;
 mod errno;
 #[path = "dev/block/block.rs"]
 mod block;
-#[path = "fs/vnode.rs"]
-mod vnode;
+#[path = "fs/vfs.rs"]
+mod vfs;
 
 mod dtb;
 mod lock;
@@ -27,7 +27,7 @@ use crate::virtio::*;
 use crate::lock::*;
 use crate::errno::*;
 use crate::block::*;
-use crate::vnode::*;
+use crate::vfs::*;
 use crate::virtio_blk::VIO_BLK;
 
 extern crate alloc;
@@ -58,7 +58,7 @@ pub extern "C" fn kmain(hart_id: usize, dtb_ptr: *const u8) -> ! {
     println!("Hart ID = {}", hart_id);
     
     println!("Hello, world!");
-    
+    /*
     // 1. Create a vector using the vec! macro (type Vec<i32> is inferred)
     let mut numbers = vec![10, 20, 30];
 
@@ -97,12 +97,12 @@ pub extern "C" fn kmain(hart_id: usize, dtb_ptr: *const u8) -> ! {
         *n *= 2; // Dereference to modify the value
     }
 
-    println!("Final vector: {numbers:?}"); // [20, 50, 60]
+    println!("Final vector: {numbers:?}"); // [20, 50, 60]*/
     
     let vdev = virtio::get().devices.lock();
     
     // Keep the guard alive in scope
-    let mut guard = vdev[7].lock();
+    let mut guard = vdev[0].lock();
 
     // Downcast by mutable reference (or use .as_any().downcast_ref::<VIO_BLK>())
     if let Some(blk) = guard.as_any_mut().downcast_mut::<VIO_BLK>() {
@@ -111,7 +111,7 @@ pub extern "C" fn kmain(hart_id: usize, dtb_ptr: *const u8) -> ! {
         println!("Sector count: {}", blk.sector_count());
         println!("Attempting to read sector 0...");
 
-        match blk.read(0, 1) {
+        match blk.read(0, 512) {
             Some(sector) => {
                 println!("Successfully read sector 0!");
                     // Print sector contents here.

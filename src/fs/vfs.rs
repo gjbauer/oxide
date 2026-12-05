@@ -6,6 +6,17 @@ use spin::Mutex;
 use core::sync::atomic::AtomicU32;
 use core::result::Result;
 use crate::errno::*;
+use crate::BlockDevice;
+use spin::Once;
+
+mod devfs;
+
+pub static mut cm_id: u64 = 0;
+pub static mut root_mnt: Once<Mount> = Once::new();
+
+pub fn mount_devfs(){
+    todo!();
+}
 
 pub struct VnodeCache {
     entries: Mutex<

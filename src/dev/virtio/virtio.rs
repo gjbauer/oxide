@@ -137,7 +137,7 @@ impl VirtIO {
         
         const VIRTIO_COUNT: usize = 8;
 
-        for i in 0..VIRTIO_COUNT {
+        for i in (0..VIRTIO_COUNT).rev() {
             let base = self.base + i * VIRTIO_STRIDE;
 
             unsafe {

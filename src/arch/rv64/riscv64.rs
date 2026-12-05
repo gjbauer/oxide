@@ -166,3 +166,4 @@ pub extern "C" fn get_cpu_cores(hart_id: usize, dtb_ptr: *const u8) -> usize
 
     // Store discovered information for later initialization.
 }
+
