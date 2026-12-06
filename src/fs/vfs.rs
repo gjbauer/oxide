@@ -36,19 +36,20 @@ pub struct VnodeAttr {
     pub blocks: u64,
 }
 
+#[derive(Default)]
 pub struct Mount {
     pub m_id: u64,
-    pub m_ops: Arc<dyn VfsOps>,
-    pub m_device: Arc<dyn BlockDevice>,
+    pub m_ops: Option<Arc<dyn VfsOps>>,
+    pub m_device: Option<Arc<dyn BlockDevice>>,
     pub m_vnodecovered: Option<Arc<Vnode>>,
-    pub m_data: Mutex<Box<dyn Any>>,
+    pub m_data: Option<Mutex<Box<dyn Any>>>,
 }
 
 pub type VnodeRef = Arc<Vnode>;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VnodeType {
-    VNone,
+    #[default] VNone,
     VReg,
     VDir,
     VBlk,
@@ -59,15 +60,16 @@ pub enum VnodeType {
     VBad,
 }
 
+#[derive(Default)]
 pub struct Vnode {
     pub v_type: VnodeType,
     pub v_id: u64,
     pub v_flags: AtomicU32,
 
-    pub v_mount: Weak<Mount>,
-    pub v_ops: Arc<dyn VnodeOps>,
+    pub v_mount: Option<Weak<Mount>>,
+    pub v_ops: Option<Arc<dyn VnodeOps>>,
 
-    pub v_data: Mutex<Box<dyn Any>>,
+    pub v_data: Option<Mutex<Box<dyn Any>>>,
 }
 
 pub trait VnodeOps {
