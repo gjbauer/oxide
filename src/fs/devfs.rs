@@ -23,7 +23,7 @@ pub struct devfs<'a> {
     pub current_idx: usize,
 }
 
-struct devfs_v_data
+struct devfs_v_data;
 
 impl<'a> devfs<'a> {
     pub fn new() -> Self {

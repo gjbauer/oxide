@@ -48,6 +48,9 @@ start:
     bnez s0, secondary_hart
 
 primary_hart:
+    /* Bootstrap hart is logical CPU 0 */
+    li s2, 0
+    
     /* Hart 0 uses the first statically linked stack */
     la sp, stack_top
 
@@ -62,16 +65,7 @@ primary_hart:
     j 1b
 
 2:
-    /* Parse DTB */
     mv a0, s0
-    mv a1, s1
-    call get_cpu_cores
-
-    /* Store discovered CPU count */
-    la t0, cpu_count
-    sd a0, 0(t0)
-    
-    call map_hart_stack
     
     bnez a0, hart_park
     
@@ -81,24 +75,6 @@ primary_hart:
 
     li t0, 0x1f
     csrw pmpcfg0, t0
-    
-    /* Setup identity map for kernel based upon linker symbols */
-    call setup_rx_identity_mapping
-    call setup_rw_identity_mapping
-    call setup_ro_identity_mapping
-    
-    /* Setup memory re-claim pool */
-    call mem_init
-    
-    /* Initialize devfs */
-    call devfsinit
-    
-    /* Parse device tree and setup identity mapping for MMIO */
-    mv a0, s0
-    mv a1, s1
-    call setup_mmio
-    
-    /* Mount devfs */
     
     /* Publish completed initialization */
     fence rw, w
@@ -145,22 +121,6 @@ secondary_hart:
 
     fence r, rw
 
-    /* Read discovered CPU count */
-    la t0, cpu_count
-    ld t1, 0(t0)
-
-    /* Ignore unsupported harts */
-    bgeu s0, t1, hart_park
-
-    /* Load this hart's stack top */
-    la t0, stack_locations
-    slli t1, s0, 3
-    add t0, t0, t1
-    ld sp, 0(t0)
-
-    /* Reject missing stack */
-    beqz sp, hart_park
-
     j enter_supervisor
 
 hart_park:
@@ -198,23 +158,60 @@ enter_supervisor:
     la t0, supervisor_entry
     csrw mepc, t0
 
+    csrw satp, zero
+    sfence.vma zero, zero
     /* Enter S-mode */
     mret
 
 supervisor_entry:
     /* Disable supervisor interrupts */
     csrci sstatus, 2
+    csrw sie, zero
+
+    /* Disable paging */
+    csrw satp, zero
+    sfence.vma zero, zero
 
     /* Install trap vector */
     la t0, trap_vector
     csrw stvec, t0
 
-    /* Enable Sv39 on this hart */
-    la a0, root_page_table
-    call enable_sv39
+    /* Only first hart initializes shared devices */
+    la t0, boot_claimed
+    li t1, 1
 
-    /* Only hart 0 initializes shared devices */
-    bnez s0, secondary_supervisor
+    amoswap.w.aq t2, t1, (t0)
+
+    bnez t2, secondary_supervisor
+    
+    la sp, stack_top
+    
+    /* Parse DTB */
+    mv a0, s0
+    mv a1, s1
+    call get_cpu_cores
+
+    /* Store discovered CPU count */
+    la t0, cpu_count
+    sd a0, 0(t0)
+    
+    call map_hart_stack
+    
+    /* Setup identity map for kernel */
+    call setup_rx_identity_mapping
+    call setup_rw_identity_mapping
+    call setup_ro_identity_mapping
+
+    /* Setup memory reclaim pool */
+    call mem_init
+
+    /* Initialize devfs */
+    call devfsinit
+
+    /* Parse DTB and map MMIO */
+    mv a0, s0
+    mv a1, s1
+    call setup_mmio
 
 primary_supervisor:
     call uart_hw_init
@@ -234,9 +231,39 @@ secondary_supervisor:
     lw t1, 0(t0)
     beqz t1, 1b
 
+2:
+    /* Read discovered CPU count */
+    la t0, cpu_count
+    ld t1, 0(t0)
+    
+    beqz t1, 2b
+    
+    /* Atomically acquire a logical CPU index */
+    la t0, next_cpu_index
+    li t1, 1
+    amoadd.d.aqrl s2, t1, (t0)
+
+    /* Check that the index is within bounds */
+    la t0, cpu_count
+    ld t1, 0(t0)
+    bgeu s2, t1, hart_park
+
+    /* Load this CPU's stack top */
+    la t0, stack_locations
+    slli t1, s2, 3
+    add t0, t0, t1
+    ld sp, 0(t0)
+
+    /* Reject missing stack */
+    beqz sp, hart_park
+
     fence r, rw
 
 enter_kernel:
+    /* Enable Sv39 on this hart */
+    la a0, root_page_table
+    call enable_sv39
+    
     /* Pass hart ID as first argument */
     mv a0, s0
     call plic_init
@@ -814,6 +841,10 @@ cpu_count:
     .dword 0
 
 .section .data
+.balign 8
+.global next_cpu_index
+next_cpu_index:
+    .dword 1
 .align 3
 /* Starting PA of free memory pool */
 page_pool_ptr:
@@ -832,6 +863,9 @@ boot_ready:
     .word 0
 
 devices_ready:
+    .word 0
+
+boot_claimed:
     .word 0
 
 .end
