@@ -25,143 +25,13 @@ start:
     la gp, global_pointer
 .option pop
     
-    /* Disable machine interrupts */
-    csrw mie, zero
-    csrci mstatus, 8
-
-    /* Disable paging */
-    csrw satp, zero
-
-    /* Get current hart ID */
-    csrr s0, mhartid
-    
     /* Preserve DTB pointer */
     mv s1, a1
 
     /* Preserve hart ID for trap handling */
-    mv tp, s0
+    mv s0, a0
+    mv tp, a0
 
-    /*
-     * Only hart 0 continues initialization.
-     * All other harts wait without using a stack.
-     */
-    bnez s0, secondary_hart
-
-primary_hart:
-    /* Bootstrap hart is logical CPU 0 */
-    li s2, 0
-    
-    /* Hart 0 uses the first statically linked stack */
-    la sp, stack_top
-
-    /* Clear BSS */
-    la t5, bss_start
-    la t6, bss_end
-
-1:
-    bgeu t5, t6, 2f
-    sd zero, 0(t5)
-    addi t5, t5, 8
-    j 1b
-
-2:
-    mv a0, s0
-    
-    bnez a0, hart_park
-    
-    /* Configure PMP for initial testing */
-    li t0, -1
-    csrw pmpaddr0, t0
-
-    li t0, 0x1f
-    csrw pmpcfg0, t0
-    
-    /* Publish completed initialization */
-    fence rw, w
-    la t0, boot_ready
-    li t1, 1
-    sw t1, 0(t0)
-    
-    /* Disable M-mode interrupt enables during setup */
-    csrw mie, zero
-
-    /* Delegate supervisor external interrupts (SEIP, bit 9) */
-    li t0, (1 << 9)
-    csrs mideleg, t0
-
-    /* Delegate common synchronous exceptions to S-mode */
-    li t0, (1 << 2) | (1 << 8) | (1 << 12) | (1 << 13) | (1 << 15)
-    csrs medeleg, t0
-    
-    /* Set mstatus.MPP = 01 (Supervisor) */
-    csrr t0, mstatus
-    li   t1, ~(3 << 11)
-    and  t0, t0, t1
-    li   t1, (1 << 11)
-    or   t0, t0, t1
-    csrw mstatus, t0
-    
-    /* Set address to resume execution */
-    la   t0, supervisor_entry
-    csrw mepc, t0
-
-    /* Enter S-mode */
-    mret
-    
-secondary_hart:
-    /*
-     * No stack is needed here.
-     * Wait until hart 0 finishes initialization.
-     */
-    la t0, boot_ready
-
-1:
-    lw t1, 0(t0)
-    beqz t1, 1b
-
-    fence r, rw
-
-    j enter_supervisor
-
-hart_park:
-    wfi
-    j hart_park
-
-enter_supervisor:
-    /* Configure PMP */
-    li t0, -1
-    csrw pmpaddr0, t0
-
-    li t0, 0x1f
-    csrw pmpcfg0, t0
-
-    /* Disable M-mode interrupt enables */
-    csrw mie, zero
-
-    /* Delegate supervisor external interrupts */
-    li t0, (1 << 9)
-    csrs mideleg, t0
-
-    /* Delegate synchronous exceptions */
-    li t0, (1 << 2) | (1 << 8) | (1 << 12) | (1 << 13) | (1 << 15)
-    csrs medeleg, t0
-
-    /* Set MPP to Supervisor */
-    csrr t0, mstatus
-    li t1, ~(3 << 11)
-    and t0, t0, t1
-    li t1, (1 << 11)
-    or t0, t0, t1
-    csrw mstatus, t0
-
-    /* Set S-mode entry point */
-    la t0, supervisor_entry
-    csrw mepc, t0
-
-    csrw satp, zero
-    sfence.vma zero, zero
-    /* Enter S-mode */
-    mret
 
 supervisor_entry:
     /* Disable supervisor interrupts */
@@ -190,7 +60,7 @@ supervisor_entry:
     mv a0, s0
     mv a1, s1
     call get_cpu_cores
-
+    
     /* Store discovered CPU count */
     la t0, cpu_count
     sd a0, 0(t0)
@@ -201,18 +71,17 @@ supervisor_entry:
     call setup_rx_identity_mapping
     call setup_rw_identity_mapping
     call setup_ro_identity_mapping
-
+    
     /* Setup memory reclaim pool */
     call mem_init
-
-    /* Initialize devfs */
-    call devfsinit
-
+    
     /* Parse DTB and map MMIO */
     mv a0, s0
     mv a1, s1
     call setup_mmio
-
+    /* Initialize devfs */
+    call devfsinit
+    
 primary_supervisor:
     call uart_hw_init
 
@@ -225,6 +94,9 @@ primary_supervisor:
     j enter_kernel
 
 secondary_supervisor:
+    li t0, 0x10000000
+    li t1, 'S'
+    sb t1, 0(t0)
     la t0, devices_ready
 
 1:
@@ -275,6 +147,10 @@ enter_kernel:
 2:
     wfi
     j 2b
+
+hart_park:
+    wfi
+    j hart_park
     
     .cfi_endproc
 
@@ -803,7 +679,7 @@ setup_rw_identity_mapping:
     la s1, kernel_rw_start
 
     /* End of kernel region (exclusive) */
-    la s2, kernel_end
+    la s2, ro_start
 
 1:
     mv a0, s0      # Root table physical address
@@ -855,7 +731,7 @@ PAGE_POOL_END:
 
 .globl LAST_ALLOC_END
 LAST_ALLOC_END:
-    .dword page_pool_end
+    .dword kernel_end
 
 .balign 4
 

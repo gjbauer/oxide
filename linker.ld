@@ -2,7 +2,7 @@ OUTPUT_ARCH(riscv)
 ENTRY(start)
 
 SECTIONS {
-    . = 0x80000000;
+    . = 0x80200000;
     kernel_start = .;
 
     .text : ALIGN(4K) {
@@ -12,13 +12,9 @@ SECTIONS {
     
     .data : ALIGN(4K) {
         *(.data .data.*)
+        *(.sdata .sdata.*)
     }
-    
-    kernel_rw_start = .;
-
-    .rodata : ALIGN(4K) {
-        *(.rodata .rodata.*)
-    }
+    kernel_rw_start = ADDR(.data);
 
     .bss (NOLOAD) : ALIGN(4K) {
         PROVIDE(bss_start = .);
@@ -44,9 +40,10 @@ SECTIONS {
         page_pool_end = .;
     }
     
-    .rodata (NOLOAD) : ALIGN(4K) {
+    .rodata : ALIGN(4K) {
         PROVIDE(ro_start = .);
         *(.rodata .rodata.*)
+        *(.srodata .srodata.*)
         PROVIDE(ro_end = .);
     }
     
