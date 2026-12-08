@@ -113,11 +113,11 @@ pub fn map(size: usize) -> *mut u8
         unsafe { LAST_ALLOC_END = (LAST_ALLOC_END + MEGAPAGE_SIZE - 1) & !(MEGAPAGE_SIZE - 1) };
         dmb_size = div_up(size, 0x200000);
         let j = next2mfreelist();
-        for i in 0..j {
-            if (i == dmb_size) { return vaddr as *mut u8 }
+        for i in (0..j).rev() {
             unsafe {
                 map_megapage(core::ptr::addr_of_mut!(root_page_table),  LAST_ALLOC_END as usize, pages2m.add(i * core::mem::size_of::<u64>()).cast::<u64>().read_volatile() as usize, KERNEL_RW);
-                    LAST_ALLOC_END += 0x200000;
+                pages2m.add(i * core::mem::size_of::<u64>()).cast::<u64>().write_volatile(0);
+                LAST_ALLOC_END += 0x200000;
             }
         }
         for i in j..dmb_size {
@@ -131,11 +131,11 @@ pub fn map(size: usize) -> *mut u8
         unsafe { LAST_ALLOC_END = (LAST_ALLOC_END + PAGE_SIZE - 1) & !(PAGE_SIZE - 1) };
         fkb_size = div_up(size, 4096);
         let j = next4kfreelist();
-        for i in 0..j {
-            if (i == fkb_size) { return vaddr as *mut u8 }
+        for i in (0..j).rev() {
             unsafe {
                 map_page(core::ptr::addr_of_mut!(root_page_table),  LAST_ALLOC_END as usize, pages4k.add(i * core::mem::size_of::<u64>()).cast::<u64>().read_volatile() as usize, KERNEL_RW);
-                    LAST_ALLOC_END += 4096;
+                pages4k.add(i * core::mem::size_of::<u64>()).cast::<u64>().write_volatile(0);
+                LAST_ALLOC_END += 4096;
             }
         }
         for i in j..fkb_size {
@@ -189,7 +189,7 @@ fn next2mfreelist() -> usize
 {
     let mut i: usize = 0;
     unsafe {
-        if pages4k.is_null() {
+        if pages2m.is_null() {
             return 0;
         }
         
@@ -215,7 +215,15 @@ pub fn get_root_page_table() -> usize {
         asm!("csrr {}, satp", out(reg) satp);
     }
 
-    (satp & ((1usize << 44) - 1)) << 12
+    let mode = satp >> 60;
+
+    if mode == 0 {
+        return core::ptr::addr_of_mut!(
+            root_page_table
+        ) as usize;
+    }
+
+    (satp & PPN_MASK) << 12
 }
 
 pub unsafe fn get_pte(va: usize) -> Option<*mut u64>
@@ -352,7 +360,7 @@ pub fn big_free(ptr: *mut u8)
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn mem_init() {
+pub extern "C" fn mem_init(dtb_ptr: *const u8) {
     unsafe {
         LAST_ALLOC_END =
             (LAST_ALLOC_END + MEGAPAGE_SIZE - 1)

@@ -8,14 +8,58 @@ use core::result::Result;
 use crate::errno::*;
 use crate::BlockDevice;
 use spin::Once;
+use alloc::vec::Vec;
+use core::sync::atomic::{AtomicU64, Ordering};
 
-mod devfs;
+pub mod devfs;
 
-pub static mut cm_id: u64 = 0;
-pub static mut root_mnt: Once<Mount> = Once::new();
+static NEXT_MOUNT_ID: AtomicU64 = AtomicU64::new(0);
 
-pub fn mount_devfs(){
-    todo!();
+pub fn alloc_mount_id() -> u64 {
+    NEXT_MOUNT_ID.fetch_add(1, Ordering::Relaxed)
+}
+
+pub const NAME_MAX: usize = 255;
+
+struct d_name([u8; NAME_MAX]);
+
+impl Default for d_name {
+    fn default() -> Self {
+        Self([0; NAME_MAX])
+    }
+}
+
+#[derive(Default)]
+struct dirent {
+    pub d_fileno: usize,
+    pub d_type: VnodeType,
+    pub d_namelen: usize,
+    pub d_name: d_name,
+}
+
+pub static mut CM_ID: u64 = 0;
+pub static mut ROOT_MNT: Once<Mount> = Once::new();
+pub static mut VCACHE: Once<VnodeCache> = Once::new();
+
+#[allow(static_mut_refs)]
+pub fn rootinit() {
+    unsafe { ROOT_MNT.call_once(|| Mount::new()) };
+    unsafe { VCACHE.call_once(|| VnodeCache{ entries: Mutex::new(BTreeMap::new()) }) };
+}
+
+#[allow(static_mut_refs)]
+pub fn getroot() -> &'static mut Mount {
+    unsafe { ROOT_MNT.get_mut().expect("devfs not initialized") }
+}
+
+#[allow(static_mut_refs)]
+pub fn getmutvcache() -> &'static mut VnodeCache {
+    unsafe { VCACHE.get_mut().expect("devfs not initialized") }
+}
+
+#[allow(static_mut_refs)]
+pub fn getvcache() -> &'static VnodeCache {
+    unsafe { VCACHE.get().expect("devfs not initialized") }
 }
 
 pub struct VnodeCache {
@@ -43,6 +87,15 @@ pub struct Mount {
     pub m_device: Option<Arc<dyn BlockDevice>>,
     pub m_vnodecovered: Option<Arc<Vnode>>,
     pub m_data: Option<Mutex<Box<dyn Any>>>,
+}
+
+impl Mount {
+    pub fn new() -> Self {
+        unsafe {
+            let m_id = alloc_mount_id();
+            Self { m_id, ..Default::default() }
+        }
+    }
 }
 
 pub type VnodeRef = Arc<Vnode>;
@@ -99,6 +152,11 @@ pub trait VnodeOps {
         &self,
         vnode: &Vnode,
     ) -> Result<VnodeAttr, errno>;
+    
+    fn readdir(
+        &self,
+        vnode: &Vnode,
+    ) -> Result<Vec<dirent>, errno>;
 }
 
 pub trait VfsOps {

@@ -75,15 +75,23 @@ supervisor_entry:
     /* Setup memory reclaim pool */
     call mem_init
     
+    mv a0, s0
+    mv a1, s1
+    call initial_mmio
+    
+    call uart_hw_init
+    
     /* Parse DTB and map MMIO */
     mv a0, s0
     mv a1, s1
     call setup_mmio
+    
     /* Initialize devfs */
-    call devfsinit
+    #call devfsinit
+    
+    #call mount_devfs
     
 primary_supervisor:
-    call uart_hw_init
 
     /* Publish device initialization */
     fence rw, w
@@ -607,7 +615,7 @@ setup_ro_identity_mapping:
     la s1, ro_start
 
     /* End of kernel region (exclusive) */
-    la s2, ro_end
+    la s2, __kernel_debug_end
 
 1:
     mv a0, s0      # Root table physical address

@@ -16,6 +16,10 @@ mod block;
 #[path = "fs/vfs.rs"]
 mod vfs;
 
+#[path = "dbg/dbg.rs"]
+#[cfg(debug_assertions)]
+pub mod dbg;
+
 mod dtb;
 mod lock;
 mod kmem;
@@ -29,6 +33,9 @@ use crate::errno::*;
 use crate::block::*;
 use crate::vfs::*;
 use crate::virtio_blk::VIO_BLK;
+
+#[cfg(debug_assertions)]
+use crate::dbg::*;
 
 extern crate alloc;
 
@@ -55,6 +62,9 @@ fn panic(info: &PanicInfo) -> ! {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn kmain(hart_id: usize, dtb_ptr: *const u8) -> ! {
+    #[cfg(debug_assertions)]
+    debug_init();
+    
     println!("Hart ID = {}", hart_id);
     
     println!("Hello, world!");
@@ -99,13 +109,13 @@ pub extern "C" fn kmain(hart_id: usize, dtb_ptr: *const u8) -> ! {
 
     println!("Final vector: {numbers:?}"); // [20, 50, 60]*/
     
-    let vdev = virtio::get().devices.lock();
+    /*let vdev = virtio::get().devices.lock();
     
     // Keep the guard alive in scope
     let mut guard = vdev[0].lock();
 
     // Downcast by mutable reference (or use .as_any().downcast_ref::<VIO_BLK>())
-    if let Some(blk) = guard.as_any_mut().downcast_mut::<VIO_BLK>() {
+    if let Some(blk) = guard.downcast_mut::<VIO_BLK>() {
         // Use blk here while the lock is held
         
         println!("Sector count: {}", blk.sector_count());
@@ -115,37 +125,19 @@ pub extern "C" fn kmain(hart_id: usize, dtb_ptr: *const u8) -> ! {
             Some(sector) => {
                 println!("Successfully read sector 0!");
                     // Print sector contents here.
-                    let s: &str = core::str::from_utf8(&sector.data).expect("Invalid UTF-8");
-                    println!("{}", s);
-                }
-                None => {
-                    println!("Failed to read sector 0!");
-                }
-            }
-                            
-            let byte = b'0' + hart_id as u8;
-
-            let bytes = core::str::from_utf8(core::slice::from_ref(&byte)).unwrap().as_bytes();
-            let mut buf: Box<[u8]> = vec![0; 512].into_boxed_slice();
-            let mut sector = Sector::new(buf);
-            sector.data[..bytes.len()].copy_from_slice(bytes);
-            
-            blk.write(0, 512, &mut sector);
-                            
-            match blk.read(0, 512) {
-                Some(sector) => {
-                    println!("Successfully read sector 0!");
-                    // Print sector contents here.
-                    let s: &str = core::str::from_utf8(&sector.data).expect("Invalid UTF-8");
-                    println!("{}", s);
-                }
-                None => {
-                    println!("Failed to read sector 0!");
+                    /*let s: &str = core::str::from_utf8(&sector.data).expect("Invalid UTF-8");
+                    println!("{}", s);*/
+                for i in 0..512 {
+                    println!("[{}] = {}", i, sector.data[i]);
                 }
             }
+            None => {
+                println!("Failed to read sector 0!");
+            }
+        }
     }
     drop(guard);
-    drop(vdev);
+    drop(vdev);*/
 
     loop {
         unsafe {

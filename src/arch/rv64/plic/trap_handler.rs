@@ -5,6 +5,9 @@ use core::arch::asm;
 use crate::errno::errno::*;
 use crate::virtio;
 use crate::virtio_handle_interrupt;
+/* Stack unwinding */
+#[cfg(debug_assertions)]
+use crate::print_backtrace;
 
 #[repr(C)]
 pub struct TrapFrame {
@@ -74,6 +77,9 @@ pub extern "C" fn trap_handler(hart_id: usize, scause: usize, frame: &mut TrapFr
 
         // Unexpected trap
         _ => {
+            #[cfg(debug_assertions)]
+            print_backtrace();
+            
             let sepc: usize;
             let stval: usize;
             let satp: usize;

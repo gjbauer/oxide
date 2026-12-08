@@ -15,6 +15,8 @@ pub mod virtio_blk;
 use crate::virtio::virtio_blk::VIO_BLK;
 mod virtio_unoccupied;
 use crate::virtio::virtio_unoccupied::VIO_NON;
+use crate::devfs::*;
+use crate::VnodeType::*;
 
 pub const VIRTIO_UNOCCUPIED: u32 = 0;
 pub const VIRTIO_NETWORK: u32 = 1;
@@ -97,12 +99,7 @@ pub struct VirtqUsed {
 
 pub struct VirtIO {
     base: usize,
-    pub devices: Mutex<Vec<Arc<Mutex<Box<dyn AsAny + Send + Sync>>>>>
-}
-
-pub trait AsAny: Any {
-    fn as_any(&self) -> &dyn Any;
-    fn as_any_mut(&mut self) -> &mut dyn Any;
+    pub devices: Mutex<Vec<Arc<Mutex<Box<dyn Any + Send + Sync>>>>>
 }
 
 impl VirtIO {
@@ -159,8 +156,11 @@ impl VirtIO {
                             devices.push(Arc::new(Mutex::new(Box::new(VIO_NON::new(i)))));
                         }
                         VIRTIO_BLOCK => {
-                            devices.push(Arc::new(Mutex::new(Box::new(VIO_BLK::new(i)))));
+                            let dev_id = alloc_device_id();
+                            let dev = Box::new(VIO_BLK::new(dev_id, i));
+                            //devices.push(Arc::new(Mutex::new(dev)));
                             enable_irq(i as u32 + 1);
+                            getdevfs().make_dev("vbd", dev_id, dev, 0, VBlk);
                         }
                         VIRTIO_CONSOLE => {
                             devices.push(Arc::new(Mutex::new(Box::new(VIO_NON::new(i)))));

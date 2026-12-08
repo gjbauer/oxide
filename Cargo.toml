@@ -6,3 +6,15 @@ edition = "2024"
 [dependencies]
 fdt = "0.1.5"
 spin = "0.12.3"
+
+addr2line = { version = "0.24", default-features = false }
+gimli = { version = "0.31", default-features = false, features = ["read"] }
+rustc-demangle = "0.1"
+
+[profile.dev]
+debug = true          # Includes full DWARF debug info (same as debug = 2)
+strip = "none"
+
+[profile.release]
+debug = 0
+strip = "debuginfo"

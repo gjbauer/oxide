@@ -20,6 +20,8 @@ pub const VIRTIO_BLK_S_IOERR: u8 = 1;
 pub const VIRTIO_BLK_S_UNSUPP: u8 = 2;
 
 pub struct VIO_BLK {
+    pub device_id: DeviceId,
+    
     dev_num: usize,
     features: u64,
     
@@ -34,7 +36,7 @@ pub struct VIO_BLK {
 }
 
 impl VIO_BLK {
-    pub fn new(dev_num: usize) -> Self {
+    pub fn new(device_id: DeviceId, dev_num: usize) -> Self {
         get().virtio_write((dev_num * VIRTIO_STRIDE) + VIRTIO_STATUS_REG, STATUS_RESET);
         
         let mut status = STATUS_ACKNOWLEDGE;
@@ -110,17 +112,7 @@ impl VIO_BLK {
         
         println!("VIO_BLK: Driver and device initialized!");
         
-        Self { dev_num, features, dma, request_dma, desc, avail, used, last_used_idx: 0 }
-    }
-}
-
-impl AsAny for VIO_BLK {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn Any {
-        self
+        Self { device_id, dev_num, features, dma, request_dma, desc, avail, used, last_used_idx: 0 }
     }
 }
 

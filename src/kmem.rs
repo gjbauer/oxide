@@ -444,34 +444,34 @@ pub unsafe extern "C" fn pfree(ptr: *mut u8)
     match size {
         24 => {
             stats.chunks_freed += 1;
-            size24_free(block)},
+            size24_free(block);},
         32 => {
             stats.chunks_freed += 1;
-            size32_free(block)},
+            size32_free(block);},
         40 => {
             stats.chunks_freed += 1;
-            size40_free(block)},
+            size40_free(block);},
         64 => {
             stats.chunks_freed += 1;
-            size64_free(block)},
+            size64_free(block);},
         72 => {
             stats.chunks_freed += 1;
-            size72_free(block)},
+            size72_free(block);},
         136 => {
             stats.chunks_freed += 1;
-            size136_free(block)},
+            size136_free(block);},
         264 => {
             stats.chunks_freed += 1;
-            size264_free(block)},
+            size264_free(block);},
         520 => {
             stats.chunks_freed += 1;
-            size520_free(block)},
+            size520_free(block);},
         1032 => {
             stats.chunks_freed += 1;
-            size1032_free(block)},
+            size1032_free(block);},
         2056 => {
             stats.chunks_freed += 1;
-            size2056_free(block)},
+            size2056_free(block);},
         _ => big_free(block),
     }
     ALLOC_LOCK.unlock();
