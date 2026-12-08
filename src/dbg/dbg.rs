@@ -43,6 +43,49 @@ unsafe extern "C" {
     static __debug_str_offsets_end: u8;
 }
 
+fn relative_source_path(path: &str) -> &str {
+    const PROJECT_ROOT: &str = env!("CARGO_MANIFEST_DIR");
+
+    // Oxide source files
+    if let Some(relative) = path
+        .strip_prefix(PROJECT_ROOT)
+        .and_then(|p| p.strip_prefix('/'))
+    {
+        return relative;
+    }
+
+    // Cargo registry dependencies
+    if let Some((_, registry)) =
+        path.split_once("/.cargo/registry/src/")
+    {
+        if let Some((_, relative)) = registry.split_once('/') {
+            return relative;
+        }
+    }
+
+    // Rustup toolchain source files
+    if let Some((_, relative)) =
+        path.split_once("/lib/rustlib/src/rust/library/")
+    {
+        return relative;
+    }
+
+    // Rust compiler remapped source paths
+    if path.starts_with("/rustc/") {
+        if let Some((_, relative)) = path.split_once("/library/") {
+            return relative;
+        }
+    }
+
+    path
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn dbg_init() {
+    #[cfg(debug_assertions)]
+    debug_init();
+}
+
 pub fn debug_init() {
     let dwarf = Dwarf::load(
         |id| -> Result<DwarfReader, gimli::Error> {
@@ -159,7 +202,7 @@ pub fn resolve_symbol(addr: u64) {
 
         if let Some(loc) = frame.location {
             if let Some(file) = loc.file {
-                print!(" at {}", file);
+                print!(" at {}", relative_source_path(file));
 
                 if let Some(line) = loc.line {
                     print!(":{}", line);

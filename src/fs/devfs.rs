@@ -95,6 +95,7 @@ pub extern "C" fn devfsinit() {
     rootinit();
 }
 
+#[allow(static_mut_refs)]
 #[unsafe(no_mangle)]
 pub extern "C" fn mount_devfs() {
     let mut vnode: Vnode = Vnode { v_type: VnodeType::VNone, v_ops: Some(Arc::new(devfs_vnops)), ..Default::default()};
@@ -103,8 +104,7 @@ pub extern "C" fn mount_devfs() {
     root.m_ops = m_ops.map(|ops| ops as Arc<dyn VfsOps>);
     let odvvnode = Arc::new(vnode);
     root.m_vnodecovered = Some(odvvnode.clone());
-    let mut dvvnode = getdevvnode();
-    *dvvnode = Arc::clone(&odvvnode);
+    unsafe { MNT_DEV_VNODE.call_once(|| Arc::clone(&odvvnode)) };
 }
 
 #[allow(static_mut_refs)]

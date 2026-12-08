@@ -52,6 +52,9 @@ use core::panic::PanicInfo;
 #[panic_handler]
 fn panic(info: &PanicInfo) -> ! {
     println!("KERNEL PANIC: {}", info);
+    
+    #[cfg(debug_assertions)]
+    print_backtrace();
 
     loop {
         unsafe {
@@ -62,9 +65,6 @@ fn panic(info: &PanicInfo) -> ! {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn kmain(hart_id: usize, dtb_ptr: *const u8) -> ! {
-    #[cfg(debug_assertions)]
-    debug_init();
-    
     println!("Hart ID = {}", hart_id);
     
     println!("Hello, world!");

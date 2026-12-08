@@ -87,9 +87,7 @@ supervisor_entry:
     call setup_mmio
     
     /* Initialize devfs */
-    #call devfsinit
-    
-    #call mount_devfs
+    call devfsinit
     
 primary_supervisor:
 
@@ -143,6 +141,10 @@ enter_kernel:
     /* Enable Sv39 on this hart */
     la a0, root_page_table
     call enable_sv39
+    
+    call dbg_init
+    
+    call mount_devfs
     
     /* Pass hart ID as first argument */
     mv a0, s0
