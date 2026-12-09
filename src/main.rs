@@ -65,6 +65,14 @@ fn panic(info: &PanicInfo) -> ! {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn kmain(hart_id: usize, dtb_ptr: *const u8) -> ! {
+    let root = getroot();
+    let rvnode = root.m_ops.as_ref().unwrap().root(root).unwrap();
+    let dirents = rvnode.v_ops.as_ref().unwrap().readdir(&rvnode).unwrap();
+    println!("Printing devfs contents mounted as temporary root");
+    for i in dirents {
+        let s: &str = core::str::from_utf8(&i.d_name.0).expect("Could not convert to string");
+        println!("d_name: {}", s);
+    }
     println!("Hart ID = {}", hart_id);
     
     println!("Hello, world!");

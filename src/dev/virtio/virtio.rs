@@ -158,7 +158,6 @@ impl VirtIO {
                         VIRTIO_BLOCK => {
                             let dev_id = alloc_device_id();
                             let dev = Box::new(VIO_BLK::new(dev_id, i));
-                            //devices.push(Arc::new(Mutex::new(dev)));
                             enable_irq(i as u32 + 1);
                             getdevfs().make_dev("vbd", dev_id, dev, 0, VBlk);
                         }

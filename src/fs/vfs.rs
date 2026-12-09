@@ -21,7 +21,7 @@ pub fn alloc_mount_id() -> u64 {
 
 pub const NAME_MAX: usize = 255;
 
-struct d_name([u8; NAME_MAX]);
+pub struct d_name(pub [u8; NAME_MAX]);
 
 impl Default for d_name {
     fn default() -> Self {
@@ -30,7 +30,7 @@ impl Default for d_name {
 }
 
 #[derive(Default)]
-struct dirent {
+pub struct dirent {
     pub d_fileno: usize,
     pub d_type: VnodeType,
     pub d_namelen: usize,

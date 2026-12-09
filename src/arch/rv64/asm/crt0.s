@@ -81,13 +81,13 @@ supervisor_entry:
     
     call uart_hw_init
     
+    /* Initialize devfs */
+    call devfsinit
+    
     /* Parse DTB and map MMIO */
     mv a0, s0
     mv a1, s1
     call setup_mmio
-    
-    /* Initialize devfs */
-    call devfsinit
     
 primary_supervisor:
 
