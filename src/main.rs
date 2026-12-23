@@ -15,6 +15,8 @@ mod errno;
 mod block;
 #[path = "fs/vfs.rs"]
 mod vfs;
+#[path = "dev/block/disk.rs"]
+mod disk;
 
 #[path = "dbg/dbg.rs"]
 #[cfg(debug_assertions)]
@@ -117,35 +119,33 @@ pub extern "C" fn kmain(hart_id: usize, dtb_ptr: *const u8) -> ! {
 
     println!("Final vector: {numbers:?}"); // [20, 50, 60]*/
     
-    /*let vdev = virtio::get().devices.lock();
+    let vdev = virtio::get().devices.lock();
     
     // Keep the guard alive in scope
     let mut guard = vdev[0].lock();
 
-    // Downcast by mutable reference (or use .as_any().downcast_ref::<VIO_BLK>())
+    // Downcast by mutable reference (or use .downcast_ref::<VIO_BLK>())
     if let Some(blk) = guard.downcast_mut::<VIO_BLK>() {
         // Use blk here while the lock is held
         
         println!("Sector count: {}", blk.sector_count());
-        println!("Attempting to read sector 0...");
+        println!("Attempting to read sector 1...");
 
-        match blk.read(0, 512) {
-            Some(sector) => {
-                println!("Successfully read sector 0!");
-                    // Print sector contents here.
-                    /*let s: &str = core::str::from_utf8(&sector.data).expect("Invalid UTF-8");
-                    println!("{}", s);*/
-                for i in 0..512 {
-                    println!("[{}] = {}", i, sector.data[i]);
+        match blk.read(1, 512) {
+            Ok(sector) => {
+                println!("Successfully read sector 1!");
+                let result = disk::partition::gpt::is_gpt(&sector.data);
+                if result {
+                    println!("Valid GPT header!");
                 }
             }
-            None => {
+            Err(errno) => {
                 println!("Failed to read sector 0!");
             }
         }
     }
     drop(guard);
-    drop(vdev);*/
+    drop(vdev);
 
     loop {
         unsafe {

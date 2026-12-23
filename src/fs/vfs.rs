@@ -10,6 +10,7 @@ use crate::BlockDevice;
 use spin::Once;
 use alloc::vec::Vec;
 use core::sync::atomic::{AtomicU64, Ordering};
+use crate::vfs::errno::ENOSYS;
 
 pub mod devfs;
 
@@ -130,7 +131,9 @@ pub trait VnodeOps {
         &self,
         vnode: &Vnode,
         name: &str,
-    ) -> Result<VnodeRef, errno>;
+    ) -> Result<VnodeRef, errno> {
+        Err(ENOSYS)
+    }
 
     fn read(
         &self,
@@ -138,7 +141,9 @@ pub trait VnodeOps {
         offset: u64,
         buf: &mut [u8],
         size: usize,
-    ) -> Result<usize, errno>;
+    ) -> Result<usize, errno> {
+        Err(ENOSYS)
+    }
 
     fn write(
         &self,
@@ -146,38 +151,52 @@ pub trait VnodeOps {
         offset: u64,
         buf: &[u8],
         size: usize,
-    ) -> Result<usize, errno>;
+    ) -> Result<usize, errno> {
+        Err(ENOSYS)
+    }
 
     fn getattr(
         &self,
         vnode: &Vnode,
-    ) -> Result<VnodeAttr, errno>;
+    ) -> Result<VnodeAttr, errno> {
+        Err(ENOSYS)
+    }
     
     fn readdir(
         &self,
         vnode: &Vnode,
-    ) -> Result<Vec<dirent>, errno>;
+    ) -> Result<Vec<dirent>, errno> {
+        Err(ENOSYS)
+    }
 }
 
 pub trait VfsOps {
     fn root(
         &self,
         mount: &Mount,
-    ) -> Result<VnodeRef, errno>;
+    ) -> Result<VnodeRef, errno> {
+        Err(ENOSYS)
+    }
 
     fn vget(
         &self,
         mount: &Mount,
         inode: u64,
-    ) -> Result<VnodeRef, errno>;
+    ) -> Result<VnodeRef, errno> {
+        Err(ENOSYS)
+    }
 
     fn sync(
         &self,
         mount: &Mount,
-    ) -> Result<u64, errno>;
+    ) -> Result<u64, errno> {
+        Err(ENOSYS)
+    }
 
     fn unmount(
         &self,
         mount: &Mount,
-    ) -> Result<u64, errno>;
+    ) -> Result<u64, errno> {
+        Err(ENOSYS)
+    }
 }

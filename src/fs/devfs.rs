@@ -27,10 +27,16 @@ pub fn alloc_device_id() -> DeviceId {
     NEXT_DEVICE_ID.fetch_add(1, Ordering::Relaxed)
 }
 
+static NEXT_INODE: AtomicU64 = AtomicU64::new(0);
+
+pub fn alloc_inode() -> u64 {
+    NEXT_INODE.fetch_add(1, Ordering::Relaxed)
+}
+
 pub struct DevfsEntry {
     pub name: String,
-    pub device_id: DeviceId,    /* Minor */
-    /*pub inode: u64,*/
+    pub device_id: DeviceId,
+    pub inode: u64,    /* Minor */
 }
 
 pub static mut MNT_DEV: Once<devfs> = Once::new();
@@ -38,11 +44,10 @@ pub static mut MNT_DEV_VNODE: Once<Arc<Vnode>> = Once::new();
 
 pub struct devfs {
     pub devices: Vec<DevfsEntry>,
-    pub vnodes: BTreeMap<DeviceId, Arc<Vnode>>,
+    pub vnodes: BTreeMap<u64, Arc<Vnode>>,
 }
 
 struct devfs_v_data {
-    pub major: usize,
     pub device: Box<dyn Any>
 }
 
@@ -50,7 +55,7 @@ impl devfs {
     pub fn new() -> Self {
         Self { devices: Vec::new(), vnodes: BTreeMap::new() }
     }
-    pub fn make_dev(&mut self, str: &str, dev_id: DeviceId, device: Box<dyn Any>, major: usize, vtype: VnodeType) {
+    pub fn make_dev(&mut self, str: &str, dev_id: DeviceId, device: Box<dyn Any>, vtype: VnodeType) {
         let stripped: Vec<String> = self.devices
             .iter()
             .map(|d| String::from(
@@ -67,8 +72,9 @@ impl devfs {
             .map_or(nums.len(), |(i, _)| i);
         let mut s = String::from(str);
         let _ = write!(s, "{}", gap);
-        self.devices.push(DevfsEntry{ name: s, device_id:  dev_id});
-        let v_data: devfs_v_data = devfs_v_data{ major, device };
+        let inode = alloc_inode();
+        self.devices.push(DevfsEntry{ name: s, device_id:  dev_id, inode: inode});
+        let v_data: devfs_v_data = devfs_v_data{ device };
         let odvnode: Arc<Vnode> = Arc::new(
             Vnode{
                 v_type: vtype,

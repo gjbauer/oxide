@@ -4,6 +4,7 @@ use crate::get_device_features;
 use core::mem::size_of;
 use core::sync::atomic::{Ordering, AtomicBool};
 use alloc::vec;
+use crate::errno::errno;
 
 #[repr(C)]
 pub struct VirtioBlkReq {
@@ -117,7 +118,7 @@ impl VIO_BLK {
 }
 
 impl BlockDevice for VIO_BLK {
-    fn read(&mut self, offset: usize, size: usize) -> Option<Sector> {
+    fn read(&mut self, offset: usize, size: usize) -> Result<Sector, errno> {
         VIRTIO_COMPLETED[self.dev_num].store(false, Ordering::Relaxed);
         
         let header = self.request_dma.virt_addr as *mut VirtioBlkReq;
@@ -219,7 +220,7 @@ impl BlockDevice for VIO_BLK {
         
         unsafe {
             if status.read_volatile() != 0 {
-                return None;
+                return Err(errno::EIO);
             }
         }
         
@@ -227,10 +228,10 @@ impl BlockDevice for VIO_BLK {
         
         unsafe { core::ptr::copy_nonoverlapping(data, buf.as_mut_ptr(), size); };
         
-        Some(Sector::new(buf))
+        Ok(Sector::new(buf))
     }
     
-    fn write(&mut self, offset: usize, size: usize, sector: &mut Sector) {
+    fn write(&mut self, offset: usize, size: usize, sector: &mut Sector) -> Result<(), errno> {
         VIRTIO_COMPLETED[self.dev_num].store(false, Ordering::Relaxed);
 
         let header = self.request_dma.virt_addr as *mut VirtioBlkReq;
@@ -333,9 +334,8 @@ impl BlockDevice for VIO_BLK {
         self.last_used_idx = self.last_used_idx.wrapping_add(1);
         
         unsafe {
-            if status.read_volatile() != 0 {
-                return;
-            }
+            while status.read_volatile() == 0 {}
+            Ok(())
         }
     }
     

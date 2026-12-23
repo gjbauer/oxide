@@ -159,7 +159,7 @@ pub extern "C" fn setup_mmio(hart_id: usize, dtb_ptr: *const u8) {
     }
 
     // Store discovered information for later initialization.
-    //unsafe { SOC = dtb.root().model(); };
+    unsafe { SOC = dtb.root().model(); };
 }
 
 #[unsafe(no_mangle)]

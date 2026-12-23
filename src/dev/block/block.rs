@@ -1,4 +1,5 @@
 use alloc::boxed::Box;
+use crate::errno::errno;
 
 pub struct Sector {
     pub data: Box<[u8]>,
@@ -11,7 +12,10 @@ impl Sector {
 }
 
 pub trait BlockDevice {
-    fn read(&mut self, offset: usize, size: usize) -> Option<Sector>;
-    fn write(&mut self, offset: usize, size: usize, sector: &mut Sector);
+    fn read(&mut self, offset: usize, size: usize) -> Result<Sector, errno>;
+    fn write(&mut self, offset: usize, size: usize, sector: &mut Sector) -> Result<(), errno>;
     fn sector_count(&self) -> u64;
+    fn sector_size(&self) -> u32 {
+        512
+    }
 }
