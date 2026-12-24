@@ -1,3 +1,8 @@
+.equ SSTATUS_SIE, (1 << 1)
+.equ SIE_SSIE,    (1 << 1)
+.equ SIE_STIE,    (1 << 5)
+.equ SIE_SEIE,    (1 << 9)
+
 .equ PTE_V, 0x001
 .equ PTE_R, 0x002
 .equ PTE_W, 0x004
@@ -79,10 +84,18 @@ supervisor_entry:
     mv a1, s1
     call initial_mmio
     
+    /* Enable Sv39 on this hart */
+    la a0, root_page_table
+    call enable_sv39
+    
     call uart_hw_init
     
     /* Initialize devfs */
     call devfsinit
+    
+    /* Initialize PLIC for the boot hart */
+    mv a0, s0
+    call plic_init
     
     /* Parse DTB and map MMIO */
     mv a0, s0
@@ -136,19 +149,24 @@ secondary_supervisor:
     beqz sp, hart_park
 
     fence r, rw
+    
+    /* Initialize PLIC for this secondary hart */
+    mv a0, s0
+    call plic_init
+
+    /* Enable supervisor external interrupts */
+    li t0, SIE_SEIE
+    csrs sie, t0
+
+    /* Globally enable interrupts on this hart */
+    csrsi sstatus, SSTATUS_SIE
 
 enter_kernel:
-    /* Enable Sv39 on this hart */
-    la a0, root_page_table
-    call enable_sv39
-    
     call dbg_init
     
     call mount_devfs
     
     /* Pass hart ID as first argument */
-    mv a0, s0
-    call plic_init
     mv a0, s0
 
     /* Enter Rust */

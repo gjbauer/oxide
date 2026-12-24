@@ -104,50 +104,93 @@ pub fn dma_alloc(size: usize, align: u64) -> DmaBuffer {
     DmaBuffer::new(vaddr as *mut u8, vaddr as usize, size)
 }
 
-pub fn map(size: usize) -> *mut u8
-{
+pub fn map(size: usize) -> *mut u8 {
     MAP_LOCK.lock();
-    let mut dmb_size = size / 0x100000;
-    let mut vaddr = unsafe { LAST_ALLOC_END };
-    if dmb_size >= 1 {
-        unsafe { LAST_ALLOC_END = (LAST_ALLOC_END + MEGAPAGE_SIZE - 1) & !(MEGAPAGE_SIZE - 1) };
-        dmb_size = div_up(size, 0x200000);
-        let j = next2mfreelist();
-        for i in (0..j).rev() {
-            unsafe {
-                map_megapage(core::ptr::addr_of_mut!(root_page_table),  LAST_ALLOC_END as usize, pages2m.add(i * core::mem::size_of::<u64>()).cast::<u64>().read_volatile() as usize, KERNEL_RW);
-                pages2m.add(i * core::mem::size_of::<u64>()).cast::<u64>().write_volatile(0);
-                LAST_ALLOC_END += 0x200000;
+
+    let vaddr;
+
+    unsafe {
+        let rpt = core::ptr::addr_of_mut!(root_page_table);
+
+        if size >= 0x100000 {
+            LAST_ALLOC_END =
+                (LAST_ALLOC_END + MEGAPAGE_SIZE - 1)
+                & !(MEGAPAGE_SIZE - 1);
+
+            vaddr = LAST_ALLOC_END;
+
+            let needed = div_up(size, MEGAPAGE_SIZE as usize);
+            let available = next2mfreelist();
+            let reuse = available.min(needed);
+
+            for i in (available - reuse..available).rev() {
+                let entry = pages2m.cast::<u64>().add(i);
+                let pa = entry.read_volatile();
+
+                map_megapage(
+                    rpt,
+                    LAST_ALLOC_END as usize,
+                    pa as usize,
+                    KERNEL_RW
+                );
+
+                entry.write_volatile(0);
+                LAST_ALLOC_END += MEGAPAGE_SIZE;
+            }
+
+            for _ in reuse..needed {
+                map_megapage(
+                    rpt,
+                    LAST_ALLOC_END as usize,
+                    LAST_ALLOC_END as usize,
+                    KERNEL_RW
+                );
+
+                LAST_ALLOC_END += MEGAPAGE_SIZE;
+            }
+        } else {
+            LAST_ALLOC_END =
+                (LAST_ALLOC_END + PAGE_SIZE - 1)
+                & !(PAGE_SIZE - 1);
+
+            vaddr = LAST_ALLOC_END;
+
+            let needed = div_up(size, PAGE_SIZE as usize);
+            let available = next4kfreelist();
+            let reuse = available.min(needed);
+
+            for i in (available - reuse..available).rev() {
+                let entry = pages4k.cast::<u64>().add(i);
+                let pa = entry.read_volatile();
+
+                map_page(
+                    rpt,
+                    LAST_ALLOC_END as usize,
+                    pa as usize,
+                    KERNEL_RW
+                );
+
+                entry.write_volatile(0);
+                LAST_ALLOC_END += PAGE_SIZE;
+            }
+
+            for _ in reuse..needed {
+                map_page(
+                    rpt,
+                    LAST_ALLOC_END as usize,
+                    LAST_ALLOC_END as usize,
+                    KERNEL_RW
+                );
+
+                LAST_ALLOC_END += PAGE_SIZE;
             }
         }
-        for i in j..dmb_size {
-            unsafe {
-                    map_megapage(core::ptr::addr_of_mut!(root_page_table), LAST_ALLOC_END as usize, LAST_ALLOC_END as usize, KERNEL_RW);
-                    LAST_ALLOC_END += 0x200000;
-            }
-        }
-    } else {
-        let mut fkb_size = size / 4096;
-        unsafe { LAST_ALLOC_END = (LAST_ALLOC_END + PAGE_SIZE - 1) & !(PAGE_SIZE - 1) };
-        fkb_size = div_up(size, 4096);
-        let j = next4kfreelist();
-        for i in (0..j).rev() {
-            unsafe {
-                map_page(core::ptr::addr_of_mut!(root_page_table),  LAST_ALLOC_END as usize, pages4k.add(i * core::mem::size_of::<u64>()).cast::<u64>().read_volatile() as usize, KERNEL_RW);
-                pages4k.add(i * core::mem::size_of::<u64>()).cast::<u64>().write_volatile(0);
-                LAST_ALLOC_END += 4096;
-            }
-        }
-        for i in j..fkb_size {
-            unsafe {
-                    map_page(core::ptr::addr_of_mut!(root_page_table), LAST_ALLOC_END as usize, LAST_ALLOC_END as usize, KERNEL_RW);
-                    LAST_ALLOC_END += 4096;
-            }
-        }
+
+        core::arch::asm!("sfence.vma");
     }
-    
+
     MAP_LOCK.unlock();
-    
+
     vaddr as *mut u8
 }
 
@@ -282,7 +325,10 @@ pub fn unmap(va: usize) {
     MAP_LOCK.lock();
     unsafe {
     let pte_opt = get_pte(va);
-    if pte_opt.is_none() { return; }
+    if pte_opt.is_none() {
+        MAP_LOCK.unlock();
+        return;
+    }
     
     let pte = pte_opt.unwrap();
     

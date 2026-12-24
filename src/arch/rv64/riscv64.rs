@@ -148,6 +148,9 @@ pub extern "C" fn setup_mmio(hart_id: usize, dtb_ptr: *const u8) {
             .expect("Invalid DTB")
     };
     
+    // Store discovered information for later use.
+    unsafe { SOC = dtb.root().model(); };
+    
     let virt_opt = find_lowest_mmio(&dtb, &["virtio,mmio"]);
     
     if let Some(mut virtio) = virt_opt {
@@ -157,9 +160,6 @@ pub extern "C" fn setup_mmio(hart_id: usize, dtb_ptr: *const u8) {
     } else {
         println!("VirtIO not found in DTB");
     }
-
-    // Store discovered information for later initialization.
-    unsafe { SOC = dtb.root().model(); };
 }
 
 #[unsafe(no_mangle)]

@@ -7,7 +7,7 @@ use crate::VnodeRef;
 use crate::Mount;
 use crate::VfsOps;
 use spin::once::Once;
-use alloc::string::String;
+use alloc::string::{ String, ToString };
 use core::fmt::Write;
 use crate::VnodeType;
 use crate::VnodeOps;
@@ -18,6 +18,10 @@ use core::sync::atomic::{AtomicU64, Ordering};
 use core::any::Any;
 use spin::Mutex;
 use crate::vfs::*;
+use crate::VnodeType::*;
+use crate::disk::Disk;
+use crate::disk::BlockDeviceRef;
+use crate::println;
 
 pub type DeviceId = u64;
 
@@ -39,6 +43,10 @@ pub struct DevfsEntry {
     pub inode: u64,    /* Minor */
 }
 
+pub enum DeviceNode {
+    Block(BlockDeviceRef),
+}
+
 pub static mut MNT_DEV: Once<devfs> = Once::new();
 pub static mut MNT_DEV_VNODE: Once<Arc<Vnode>> = Once::new();
 
@@ -48,14 +56,14 @@ pub struct devfs {
 }
 
 struct devfs_v_data {
-    pub device: Box<dyn Any>
+    pub device: Arc<DeviceNode>
 }
 
 impl devfs {
     pub fn new() -> Self {
         Self { devices: Vec::new(), vnodes: BTreeMap::new() }
     }
-    pub fn make_dev(&mut self, str: &str, dev_id: DeviceId, device: Box<dyn Any>, vtype: VnodeType) {
+    pub fn make_dev(&mut self, str: &str, dev_id: DeviceId, device: DeviceNode, vtype: VnodeType) {
         let stripped: Vec<String> = self.devices
             .iter()
             .map(|d| String::from(
@@ -70,22 +78,51 @@ impl devfs {
             .enumerate()
             .find(|&(i, &n)| i != n as usize)
             .map_or(nums.len(), |(i, _)| i);
-        let mut s = String::from(str);
-        let _ = write!(s, "{}", gap);
-        let inode = alloc_inode();
-        self.devices.push(DevfsEntry{ name: s, device_id:  dev_id, inode: inode});
-        let v_data: devfs_v_data = devfs_v_data{ device };
-        let odvnode: Arc<Vnode> = Arc::new(
-            Vnode{
-                v_type: vtype,
-                v_ops: Some(Arc::new(devfs_vnops)),
-                v_data: Some(Mutex::new(Box::new(v_data))),
-                ..Default::default()
-            });
-        let dvnode: Weak<Vnode> = Arc::downgrade(&odvnode);
-        self.vnodes.insert(dev_id, odvnode);
-        let mut vcache = getmutvcache().entries.lock();
-        vcache.insert((0, dev_id), dvnode);
+        let mut s: String = "".to_string();
+        let devarc = Arc::new(device);
+        if let DeviceNode::Block(block_dev) = &*devarc {
+            let devref = Arc::clone(block_dev);
+            let _ = write!(s, "disk{}", gap);
+            let disk = Disk::new(s.clone(), devref);
+            let inode = alloc_inode();
+            self.devices.push(DevfsEntry{ name: s.clone(), device_id:  dev_id, inode: inode});
+            let v_data: devfs_v_data = devfs_v_data{ device: devarc };
+            let odvnode: Arc<Vnode> = Arc::new(
+                Vnode{
+                    v_type: vtype,
+                    v_ops: Some(Arc::new(devfs_vnops)),
+                    v_data: Some(Mutex::new(Box::new(v_data))),
+                    ..Default::default()
+                });
+            let dvnode: Weak<Vnode> = Arc::downgrade(&odvnode);
+            self.vnodes.insert(inode, odvnode);
+            let mut vcache = getmutvcache().entries.lock();
+            vcache.insert((0, inode), dvnode);
+            drop(vcache);
+            if disk.is_ok() {
+                if let Some(partition_table) = disk.unwrap().partition_table {
+                    core::mem::forget(&partition_table);
+                    for i in 0..partition_table.partitions.len() {
+                        let mut dps = s.clone();
+                        let _ = write!(dps, "s{}", i);
+                        let dpinode = alloc_inode();
+                        self.devices.push(DevfsEntry{ name: dps, device_id:  dev_id, inode: dpinode});
+                        let dp_v_data: devfs_v_data = devfs_v_data{ device: Arc::new(DeviceNode::Block(Arc::new(Mutex::new(Box::new(partition_table.partitions[i].clone()))))) };
+                        let odpvnode: Arc<Vnode> = Arc::new(
+                            Vnode{
+                                v_type: vtype,
+                                v_ops: Some(Arc::new(devfs_vnops)),
+                                v_data: Some(Mutex::new(Box::new(dp_v_data))),
+                                ..Default::default()
+                            });
+                        let dpvnode: Weak<Vnode> = Arc::downgrade(&odpvnode);
+                        self.vnodes.insert(dpinode, odpvnode);
+                        let mut vcache = getmutvcache().entries.lock();
+                        vcache.insert((0, dpinode), dpvnode);
+                    }
+                }
+            }
+        }
     }
     pub fn remove_device(&mut self, id: u64) {
         self.devices.retain(|entry| {
@@ -203,15 +240,11 @@ impl VnodeOps for devfs_vnops {
         
         for i in (0..devfs.devices.len()) {
             let dvent = &devfs.devices[i];
-            let dvvnode = devfs.vnodes.get(&dvent.device_id);
-            let mut buf = [0u8; NAME_MAX];
-            let bytes = dvent.name.as_bytes();
-            let len = bytes.len().min(NAME_MAX-1);
-            buf[..len].copy_from_slice(&bytes[..len]);
+            let dvvnode = devfs.vnodes.get(&dvent.inode);
             let dirent: dirent = dirent{
-                d_fileno: i,
+                d_fileno: dvent.inode as usize,
                 d_type: dvvnode.unwrap().v_type,
-                d_name: d_name(buf),
+                d_name: dvent.name.clone(),
                 ..Default::default()
                 };
             dirents.push(dirent);

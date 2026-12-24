@@ -17,6 +17,7 @@ mod virtio_unoccupied;
 use crate::virtio::virtio_unoccupied::VIO_NON;
 use crate::devfs::*;
 use crate::VnodeType::*;
+use crate::BlockDevice;
 
 pub const VIRTIO_UNOCCUPIED: u32 = 0;
 pub const VIRTIO_NETWORK: u32 = 1;
@@ -157,10 +158,11 @@ impl VirtIO {
                         }
                         VIRTIO_BLOCK => {
                             let dev_id = alloc_device_id();
-                            let dev = Box::new(VIO_BLK::new(dev_id, i));
-                            devices.push(Arc::new(Mutex::new(dev)));
+                            let boxed_dev: Box<dyn BlockDevice> = Box::new(VIO_BLK::new(dev_id, i));
+                            let dev = Arc::new(Mutex::new(boxed_dev));
+                            //devices.push(Arc::new(Mutex::new(dev)));
                             enable_irq(i as u32 + 1);
-                            //getdevfs().make_dev("vbd", dev_id, dev, VBlk);
+                            getdevfs().make_dev("disk", dev_id, DeviceNode::Block(dev), VBlk);
                         }
                         VIRTIO_CONSOLE => {
                             devices.push(Arc::new(Mutex::new(Box::new(VIO_NON::new(i)))));

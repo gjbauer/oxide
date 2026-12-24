@@ -34,9 +34,10 @@ pub enum PartitionScheme {
 pub struct PartitionTable {
     pub scheme: PartitionScheme,
     pub disk_uuid: Option<[u8; 16]>,
-    pub partitions: Vec<PartitionInfo>,
+    pub partitions: Vec<Partition>,
 }
 
+#[derive(Clone)]
 pub struct Partition {
     pub parent: BlockDeviceRef,
     pub info: PartitionInfo,

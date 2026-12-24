@@ -72,8 +72,8 @@ pub extern "C" fn kmain(hart_id: usize, dtb_ptr: *const u8) -> ! {
     let dirents = rvnode.v_ops.as_ref().unwrap().readdir(&rvnode).unwrap();
     println!("Printing devfs contents mounted as temporary root");
     for i in dirents {
-        let s: &str = core::str::from_utf8(&i.d_name.0).expect("Could not convert to string");
-        println!("d_name: {}", s);
+
+        println!("d_name: {}", &i.d_name);
     }
     println!("Hart ID = {}", hart_id);
     
@@ -119,7 +119,7 @@ pub extern "C" fn kmain(hart_id: usize, dtb_ptr: *const u8) -> ! {
 
     println!("Final vector: {numbers:?}"); // [20, 50, 60]*/
     
-    let vdev = virtio::get().devices.lock();
+    /*let vdev = virtio::get().devices.lock();
     
     // Keep the guard alive in scope
     let mut guard = vdev[0].lock();
@@ -145,7 +145,7 @@ pub extern "C" fn kmain(hart_id: usize, dtb_ptr: *const u8) -> ! {
         }
     }
     drop(guard);
-    drop(vdev);
+    drop(vdev);*/
 
     loop {
         unsafe {

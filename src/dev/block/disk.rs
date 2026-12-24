@@ -9,9 +9,10 @@ use crate::disk::partition::PartitionTable;
 use crate::disk::partition::gpt::{ GptError, is_gpt };
 use crate::errno::errno;
 use crate::println;
+use alloc::vec::Vec;
 
 pub type BlockDeviceRef =
-    Arc<Mutex<Box<dyn BlockDevice + Send>>>;
+    Arc<Mutex<Box<dyn BlockDevice>>>;
 
 pub struct Disk {
     pub name: String,
@@ -24,33 +25,45 @@ impl Disk {
         name: String,
         device: BlockDeviceRef,
     ) -> Result<Self, GptError> {
-        let binding = Arc::clone(&device);
-        let mut dev = binding.lock();
-        
-        match dev.read(1, 512) {
-            Ok(sector) => {
-                println!("Successfully read sector 1!");
-                if is_gpt(&sector.data) {
-                    let partition_table = PartitionTable::from_gpt(Arc::clone(&device))?;
+        const SECTOR_SIZE: usize = 512;
+        const GPT_SECTORS: usize = 33;
+        const GPT_SIZE: usize = GPT_SECTORS * SECTOR_SIZE;
 
-                    Ok(Self {
-                        name,
-                        device,
-                        partition_table: Some(partition_table),
-                    })
-                } else {
-                    Ok(Self {
-                        name,
-                        device: device,
-                        partition_table: None,
-                    })
+        let gpt_data = {
+            let mut dev = device.lock();
+            let mut data = Vec::with_capacity(GPT_SIZE);
+
+            for lba in 1..=GPT_SECTORS {
+                let sector = dev
+                    .read(lba, SECTOR_SIZE)
+                    .map_err(|_| GptError::InvalidHeader)?;
+
+                data.extend_from_slice(&sector.data);
+            }
+
+            data
+        }; // Device mutex is released here.
+
+        println!("Successfully read {} bytes!", gpt_data.len());
+
+        let partition_table = if is_gpt(&gpt_data[..SECTOR_SIZE]) {
+            println!("Valid GPT signature found!");
+
+            match PartitionTable::from_gpt(Arc::clone(&device)) {
+                Ok(table) => Some(table),
+                Err(err) => {
+                    return Err(err);
                 }
             }
-            Err(errno) => {
-                println!("Failed to read sector 0!");
-                Err(GptError::InvalidHeader)
-            }
-        }
+        } else {
+            None
+        };
+
+        Ok(Self {
+            name,
+            device,
+            partition_table,
+        })
     }
 }
 

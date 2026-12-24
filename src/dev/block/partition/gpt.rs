@@ -1,6 +1,7 @@
 use alloc::vec;
 use alloc::vec::Vec;
 use alloc::string::String;
+use alloc::sync::Arc;
 
 use core::fmt;
 
@@ -17,6 +18,7 @@ use super::{
     PartitionTable,
     PartitionScheme,
     PartitionType,
+    Partition
 };
 
 pub const GPT_SIGNATURE: &[u8; 8] = b"EFI PART";
@@ -207,7 +209,7 @@ impl PartitionTable {
     pub fn from_gpt(
         device: BlockDeviceRef,
     ) -> Result<Self, GptError> {
-        let io = GptBlockIo::new(device)?;
+        let io = GptBlockIo::new(device.clone())?;
         let block_size = io.block_size();
 
         let block_bytes = block_size
@@ -345,23 +347,25 @@ impl PartitionTable {
                 entry,
             ).ok_or(GptError::InvalidPartition)?;
 
-            partitions.push(info);
+            partitions.push(Partition {
+                parent: Arc::clone(&device),
+                info});
         }
 
         // Verify that partitions do not overlap.
-        partitions.sort_unstable_by_key(|p| p.start_lba);
+        partitions.sort_unstable_by_key(|p| p.info.start_lba);
 
         for pair in partitions.windows(2) {
             let previous_end =
-                pair[0].start_lba + pair[0].sector_count;
+                pair[0].info.start_lba + pair[0].info.sector_count;
 
-            if previous_end > pair[1].start_lba {
+            if previous_end > pair[1].info.start_lba {
                 return Err(GptError::OverlappingPartitions);
             }
         }
 
         // Restore the original GPT partition ordering.
-        partitions.sort_unstable_by_key(|p| p.index);
+        partitions.sort_unstable_by_key(|p| p.info.index);
 
         Ok(Self {
             scheme: PartitionScheme::Gpt,

@@ -11,6 +11,7 @@ use spin::Once;
 use alloc::vec::Vec;
 use core::sync::atomic::{AtomicU64, Ordering};
 use crate::vfs::errno::ENOSYS;
+use alloc::string::String;
 
 pub mod devfs;
 
@@ -34,8 +35,7 @@ impl Default for d_name {
 pub struct dirent {
     pub d_fileno: usize,
     pub d_type: VnodeType,
-    pub d_namelen: usize,
-    pub d_name: d_name,
+    pub d_name: String,
 }
 
 pub static mut CM_ID: u64 = 0;
