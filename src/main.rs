@@ -26,6 +26,9 @@ mod dtb;
 mod lock;
 mod kmem;
 
+#[path = "fs/fat32.rs"]
+mod fat32;
+
 use crate::kmem::*;
 use crate::dtb::*;
 use crate::uart::*;

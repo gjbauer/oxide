@@ -21,16 +21,6 @@ pub fn alloc_mount_id() -> u64 {
     NEXT_MOUNT_ID.fetch_add(1, Ordering::Relaxed)
 }
 
-pub const NAME_MAX: usize = 255;
-
-pub struct d_name(pub [u8; NAME_MAX]);
-
-impl Default for d_name {
-    fn default() -> Self {
-        Self([0; NAME_MAX])
-    }
-}
-
 #[derive(Default)]
 pub struct dirent {
     pub d_fileno: usize,

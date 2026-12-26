@@ -97,6 +97,13 @@ supervisor_entry:
     mv a0, s0
     call plic_init
     
+    /* Enable supervisor external interrupts */
+    li t0, SIE_SEIE
+    csrs sie, t0
+
+    /* Globally enable interrupts on this hart */
+    csrsi sstatus, SSTATUS_SIE
+    
     /* Parse DTB and map MMIO */
     mv a0, s0
     mv a1, s1

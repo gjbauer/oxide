@@ -149,7 +149,13 @@ pub extern "C" fn setup_mmio(hart_id: usize, dtb_ptr: *const u8) {
     };
     
     // Store discovered information for later use.
-    unsafe { SOC = dtb.root().model(); };
+    unsafe {
+        SOC = dtb.root().model();
+    
+        if SOC == "riscv-virtio,qemu" {
+            virt_uart_irq_init(hart_id);
+        }
+    };
     
     let virt_opt = find_lowest_mmio(&dtb, &["virtio,mmio"]);
     
