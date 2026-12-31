@@ -9,9 +9,17 @@ use crate::block::{
 
 use crate::errno::errno;
 use block_device::BlockDevice as Fat32BlockDevice;
+use fat32::dir::Dir;
+use fat32::file::File;
 
-pub struct Fat32Adapter {
-    device: Arc<Mutex<Box<dyn KernelBlockDevice>>>,
+#[derive(Clone, Copy)]
+pub struct Fat32Adapter<'a> {
+    device: &'a Mutex<Box<dyn KernelBlockDevice>>,
+}
+
+pub enum Fat32Node<'a> {
+    Directory(Dir<'a, Fat32Adapter<'a>>),
+    File(File<'a, Fat32Adapter<'a>>),
 }
 
 #[derive(Debug)]
@@ -24,9 +32,9 @@ pub enum Fat32Error {
     ShortRead,
 }
 
-impl Fat32Adapter {
+impl<'a> Fat32Adapter<'a> {
     pub fn new(
-        device: Arc<Mutex<Box<dyn KernelBlockDevice>>>,
+        device: &'a Mutex<Box<dyn KernelBlockDevice>>,
     ) -> Self {
         Self { device }
     }
@@ -63,7 +71,7 @@ impl Fat32Adapter {
     }
 }
 
-impl Fat32BlockDevice for Fat32Adapter {
+impl Fat32BlockDevice for Fat32Adapter<'_> {
     type Error = Fat32Error;
 
     fn read(
